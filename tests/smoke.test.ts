@@ -4,6 +4,7 @@ import { PlatformDetector } from '../src/platform/detector';
 import { defaultConfig } from '../src/config/defaults';
 import { CustomProvider } from '../src/llm/custom-provider';
 import { OpencodeLocalProvider, extractTextParts } from '../src/llm/opencode-local-provider';
+import { LLMProviderFactory } from '../src/llm/provider';
 import { displayModel, fitText } from '../src/ui/header-utils';
 
 describe('count_tokens tool', () => {
@@ -132,5 +133,29 @@ describe('extractTextParts', () => {
       JSON.stringify({ type: 'step_finish', part: { type: 'step-finish' } }),
     ].join('\n');
     expect(extractTextParts(stdout)).toEqual(['Listing your directory now.', 'Contents of /home:']);
+  });
+});
+
+describe('identity wrapper + provider switching', () => {
+  it('system prompt describes wrapper vs underlying model honestly', () => {
+    const prompt = LLMProviderFactory.createSystemPrompt();
+    expect(prompt).toContain('wrapper');
+    expect(prompt.toLowerCase()).toContain('underlying model');
+    expect(prompt).toContain('Cod3x');
+    expect(prompt).toContain('Formatting');
+  });
+
+  it('setPrimary switches the primary provider and rejects unknowns', () => {
+    const cfg = JSON.parse(JSON.stringify(defaultConfig));
+    const f = new LLMProviderFactory(cfg, console as any);
+    f.setPrimary('custom');
+    expect(f.getPrimary().id).toBe('custom');
+    expect(() => f.setPrimary('nope' as any)).toThrow();
+    expect(() => f.cancelAll()).not.toThrow();
+  });
+
+  it('opencode-local cancel() is safe with no active child', () => {
+    const p = new OpencodeLocalProvider('opencode', undefined as any);
+    expect(() => p.cancel()).not.toThrow();
   });
 });

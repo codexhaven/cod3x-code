@@ -46,6 +46,10 @@ export declare class LLMProviderFactory {
      * Stream a response with automatic fallback
      */
     stream(messages: ChatMessage[], onToken: (token: string) => void, options?: LLMOptions): Promise<string>;
+    /** Switch the primary provider (rebuilds the fallback order). */
+    setPrimary(type: LLMProviderType): void;
+    /** Cancel any in-flight provider work (e.g. local subprocesses). */
+    cancelAll(): void;
     /**
      * Count tokens using the primary provider
      */

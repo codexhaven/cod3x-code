@@ -51,10 +51,10 @@ export class OpencodeLocalProvider {
         'opencode/mimo-v2.6-flash-free',
         'opencode/iceman-free',
         'opencode/hy4-flash-free',
-        DEFAULT_MODEL,
     ];
     bin;
     logger;
+    currentChild = null;
     constructor(bin, logger) {
         this.bin = bin || process.env.COD3X_OPENCODE_BIN || 'opencode';
         this.logger = logger || console;
@@ -85,7 +85,9 @@ export class OpencodeLocalProvider {
         const model = this.modelFor(options?.model);
         const prompt = this.flatten(messages);
         return new Promise((resolve, reject) => {
-            execFile(this.bin, ['run', '--format', 'json', '-m', model, prompt], { timeout: 300000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+            const child = execFile(this.bin, ['run', '--format', 'json', '-m', model, prompt], { timeout: 300000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+                if (this.currentChild === child)
+                    this.currentChild = null;
                 const texts = extractTextParts(stdout);
                 if (texts.length > 0) {
                     resolve(texts.join('\n\n'));
@@ -103,6 +105,13 @@ export class OpencodeLocalProvider {
         const full = await this.chat(messages, options);
         onToken(full);
         return full;
+    }
+    cancel() {
+        try {
+            this.currentChild?.kill('SIGTERM');
+        }
+        catch { /* already gone */ }
+        this.currentChild = null;
     }
     countTokens(text) {
         return Math.ceil(text.length / 4);

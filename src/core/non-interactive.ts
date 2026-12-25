@@ -27,7 +27,7 @@ export class NonInteractiveRunner {
       const llmFactory = new LLMProviderFactory(this.config, logger);
       
       const messages = [
-        { role: 'system' as const, content: `You are Cod3x, an AI coding assistant by CodexHaven.` },
+        { role: 'system' as const, content: LLMProviderFactory.createSystemPrompt() },
         { role: 'user' as const, content: prompt },
       ];
       

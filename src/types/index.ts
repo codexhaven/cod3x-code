@@ -648,6 +648,8 @@ export interface LLMProviderFactory {
   chat(messages: ChatMessage[], options?: LLMOptions): Promise<string>;
   stream(messages: ChatMessage[], onToken: (token: string) => void, options?: LLMOptions): Promise<string>;
   countTokens(text: string): number;
+  setPrimary(type: LLMProviderType): void;
+  cancelAll(): void;
 }
 
 export interface FileIndex {

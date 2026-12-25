@@ -19,7 +19,7 @@
  * ═══════════════════════════════════════════════════════════════
  */
 
-import { execFile } from 'child_process';
+import { execFile, type ChildProcess } from 'child_process';
 import { LLMProvider, ChatMessage, LLMOptions, Logger } from '@codex-types/index';
 
 const DEFAULT_MODEL = 'opencode/muse-ember-1.1-free';
@@ -53,11 +53,11 @@ export class OpencodeLocalProvider implements LLMProvider {
     'opencode/mimo-v2.6-flash-free',
     'opencode/iceman-free',
     'opencode/hy4-flash-free',
-    DEFAULT_MODEL,
   ];
 
   private bin: string;
   private logger: Logger;
+  private currentChild: ChildProcess | null = null;
 
   constructor(bin?: string, logger?: Logger) {
     this.bin = bin || process.env.COD3X_OPENCODE_BIN || 'opencode';
@@ -90,11 +90,12 @@ export class OpencodeLocalProvider implements LLMProvider {
     const model = this.modelFor(options?.model);
     const prompt = this.flatten(messages);
     return new Promise((resolve, reject) => {
-      execFile(
+      const child = execFile(
         this.bin,
         ['run', '--format', 'json', '-m', model, prompt],
         { timeout: 300000, maxBuffer: 16 * 1024 * 1024 },
         (err, stdout) => {
+          if (this.currentChild === child) this.currentChild = null;
           const texts = extractTextParts(stdout);
           if (texts.length > 0) {
             resolve(texts.join('\n\n'));
@@ -112,6 +113,11 @@ export class OpencodeLocalProvider implements LLMProvider {
     const full = await this.chat(messages, options);
     onToken(full);
     return full;
+  }
+
+  cancel(): void {
+    try { this.currentChild?.kill('SIGTERM'); } catch { /* already gone */ }
+    this.currentChild = null;
   }
 
   countTokens(text: string): number {

@@ -12,7 +12,7 @@ export class NonInteractiveRunner {
             await logger.initialize();
             const llmFactory = new LLMProviderFactory(this.config, logger);
             const messages = [
-                { role: 'system', content: `You are Cod3x, an AI coding assistant by CodexHaven.` },
+                { role: 'system', content: LLMProviderFactory.createSystemPrompt() },
                 { role: 'user', content: prompt },
             ];
             const response = await llmFactory.chat(messages);

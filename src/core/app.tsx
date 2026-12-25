@@ -92,6 +92,14 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     return () => clearTimeout(timer);
   }, []);
 
+  const handleExit = useCallback(() => {
+    try { llmFactory.cancelAll(); } catch { /* ignore */ }
+    exit();
+    // Guarantee termination even if a provider child/timer keeps the
+    // event loop alive after Ink unmounts.
+    setTimeout(() => process.exit(0), 800).unref();
+  }, [exit, llmFactory]);
+
   // Keyboard shortcuts
   useInput((input, key) => {
     if (key.escape) {
@@ -102,7 +110,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     }
 
     if (key.ctrl && input === 'c') {
-      exit();
+      handleExit();
     }
 
     if (key.ctrl && input === 'l') {
@@ -280,8 +288,95 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       switch (command) {
         case 'exit':
         case 'quit':
-          exit();
+          handleExit();
           break;
+        case 'version':
+          sendMessage(
+            `Cod3x Code v4.0.0 by CodexHaven\nNode: ${process.version}\nPlatform: ${platform.type}\nProvider: ${config.ai.provider}\nModel: ${config.ai.model}`,
+            'system'
+          );
+          break;
+        case 'tokens':
+        case 'usage': {
+          const toks = memory.getTokenCount?.() || 0;
+          sendMessage(
+            `Usage this session:\n  Messages: ${messages.length}\n  Approx tokens in memory: ${toks.toLocaleString()}\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}`,
+            'system'
+          );
+          break;
+        }
+        case 'new':
+          clearMessages();
+          setStatusMessage('New session');
+          break;
+        case 'doctor': {
+          const { doctorCommand } = await import('@commands/doctor');
+          await doctorCommand.execute();
+          sendMessage('Diagnostics printed above (doctor).', 'system');
+          break;
+        }
+        case 'model':
+        case 'models': {
+          if (!args.length) {
+            const prov = llmFactory.get(config.ai.provider);
+            const models = prov?.models?.length ? prov.models : [config.ai.model];
+            sendMessage(
+              `Models (${config.ai.provider}):\n${models.map((m) => `  ${m === config.ai.model ? '✓ ' : ''}${m}`).join('\n')}\n\nSwitch with /models <name> (this session only)`,
+              'system'
+            );
+          } else {
+            config.ai.model = args.join(' ');
+            setStatusMessage(`Model: ${config.ai.model}`);
+            sendMessage(`Model switched to ${config.ai.model} (this session)`, 'system');
+          }
+          break;
+        }
+        case 'sessions': {
+          const toks = memory.getTokenCount?.() || 0;
+          sendMessage(
+            `Current session:\n  Messages: ${messages.length}\n  Approx tokens: ${toks.toLocaleString()}\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}\n\nResume from a terminal with: cod3x resume <sessionId>\n/new starts a fresh conversation`,
+            'system'
+          );
+          break;
+        }
+        case 'theme': {
+          const THEMES: Record<string, Record<string, string>> = {
+            codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
+            midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
+            mono: { user: 'white', assistant: 'white', muted: 'dim', codexhaven: '#9ca3af', primary: '#9ca3af' },
+          };
+          const curTheme = (config as any)._themeName || 'codexhaven';
+          if (!args.length) {
+            sendMessage(`Theme: ${curTheme}\nAvailable: ${Object.keys(THEMES).join(', ')}\nSwitch with /theme <name>`, 'system');
+          } else if (THEMES[args[0]]) {
+            Object.assign(config.ui.colors, THEMES[args[0]]);
+            (config as any)._themeName = args[0];
+            setStatusMessage(`Theme: ${args[0]}`);
+            sendMessage(`Theme switched to ${args[0]} (this session)`, 'system');
+          } else {
+            sendMessage(`Unknown theme: ${args[0]}\nAvailable: ${Object.keys(THEMES).join(', ')}`, 'system');
+          }
+          break;
+        }
+        case 'provider': {
+          if (!args.length) {
+            const av = await llmFactory.checkAvailability();
+            sendMessage(
+              `Providers:\n${av.map((a) => `  ${a.available ? '✓' : '✗'} ${a.type}${a.type === config.ai.provider ? ' (current)' : ''}`).join('\n')}\nSwitch with /provider <name>`,
+              'system'
+            );
+          } else {
+            const target = args[0] as any;
+            if (!llmFactory.get(target)) {
+              sendMessage(`Unknown provider: ${target}\nAvailable: ${llmFactory.getAll().map((p) => p.id).join(', ')}`, 'system');
+            } else {
+              llmFactory.setPrimary(target);
+              setStatusMessage(`Provider: ${target}`);
+              sendMessage(`Provider switched to ${target}`, 'system');
+            }
+          }
+          break;
+        }
         case 'clear':
           clearMessages();
           break;
@@ -331,7 +426,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         case 'help':
           sendMessage(
-            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x\n  /clear          - Clear conversation\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /help           - Show this help\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - MCP mode\n  Ctrl+S   - Swarm mode\n  Ctrl+T   - Trail view\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`,
+            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Start a new session\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x swarm <objective> - Multi-agent swarm\n  cod3x agent <role> <t>  - Run a specific agent\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - MCP mode\n  Ctrl+S   - Swarm mode\n  Ctrl+T   - Trail view\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`,
             'system'
           );
           break;

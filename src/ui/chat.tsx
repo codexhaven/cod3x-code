@@ -40,9 +40,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       setHistory((prev) => [...prev, value]);
       setHistoryIndex(-1);
 
-      if (value.startsWith('/')) {
-        const parts = value.slice(1).split(' ');
-        await onSlashCommand(parts[0], parts.slice(1));
+      const trimmed = value.trim();
+      if (trimmed.startsWith('/')) {
+        const parts = trimmed.slice(1).split(/\s+/).filter(Boolean);
+        await onSlashCommand((parts[0] || '').toLowerCase(), parts.slice(1));
       } else {
         await onSendMessage(value);
       }
