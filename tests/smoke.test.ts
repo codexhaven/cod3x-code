@@ -108,6 +108,7 @@ describe('header layout helpers', () => {
   it('strips the opencode/ prefix for display', () => {
     expect(displayModel('opencode/muse-ember-1.1-free')).toBe('muse-ember-1.1-free');
     expect(displayModel('gpt-4o')).toBe('gpt-4o');
+    expect(displayModel('nvidia/nemotron-3.5-super-vl-120b-a12b', 34)).toBe('nemotron-3.5-super-vl-120b-a12b');
   });
 
   it('truncates long model names with an ellipsis instead of overflowing', () => {

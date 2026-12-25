@@ -31,7 +31,7 @@ export const Header: React.FC<HeaderProps> = ({ projectName, model, provider, pl
       {narrow ? (
         <Box flexDirection="column" marginTop={1}>
           {field('Project', fitText(projectName, Math.max(10, width - 16)), 'yellow')}
-          {field('Model', displayModel(model), 'green')}
+          {field('Model', displayModel(model, Math.max(14, width - 18)), 'green')}
           {field('Provider', fitText(provider, Math.max(10, width - 18)), 'cyan')}
           {field('Platform', platform, 'magenta')}
           {field('Mode', mode, 'blue')}
@@ -43,7 +43,7 @@ export const Header: React.FC<HeaderProps> = ({ projectName, model, provider, pl
             {field('Platform', platform, 'magenta')}
           </Box>
           <Box justifyContent="space-between">
-            {field('Model', displayModel(model), 'green')}
+            {field('Model', displayModel(model, 34), 'green')}
             {field('Provider', fitText(provider, 26), 'cyan')}
             {field('Mode', mode, 'blue')}
           </Box>

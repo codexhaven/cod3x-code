@@ -166,7 +166,12 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     // Parse tool calls from response
                     const toolMatch = response.match(/<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/s);
                     if (!toolMatch) {
-                        finalResponse = response;
+                        if (!response.trim()) {
+                            finalResponse = '__EMPTY_RESPONSE__';
+                        }
+                        else {
+                            finalResponse = response;
+                        }
                         break;
                     }
                     try {
@@ -190,7 +195,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         addStep('error', `Tool execution error`, { error: e.message });
                     }
                 }
-                if (!finalResponse) {
+                if (finalResponse === '__EMPTY_RESPONSE__') {
+                    finalResponse = 'The model returned an empty response. Check /models and /provider — the model name may be invalid for this provider, or the provider rejected the request (see /doctor).';
+                }
+                else if (!finalResponse) {
                     finalResponse = 'Task incomplete after maximum turns. Please refine your request.';
                 }
                 sendMessage(finalResponse, 'assistant');
@@ -236,6 +244,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             case 'model':
             case 'models': {
                 if (!args.length) {
+                    await llmFactory.checkAvailability();
                     const prov = llmFactory.get(config.ai.provider);
                     const models = prov?.models?.length ? prov.models : [config.ai.model];
                     sendMessage(`Models (${config.ai.provider}):\n${models.map((m) => `  ${m === config.ai.model ? '✓ ' : ''}${m}`).join('\n')}\n\nSwitch with /models <name> (this session only)`, 'system');

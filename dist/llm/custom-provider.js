@@ -36,7 +36,24 @@ export class CustomProvider {
                     method: 'GET',
                     headers,
                     timeout: 5000,
-                }, (res) => resolve(res.statusCode === 200));
+                }, (res) => {
+                    if (res.statusCode !== 200) {
+                        resolve(false);
+                        return;
+                    }
+                    let body = '';
+                    res.on('data', (chunk) => { body += chunk; });
+                    res.on('end', () => {
+                        try {
+                            const json = JSON.parse(body);
+                            const ids = (json?.data || []).map((m) => m?.id).filter(Boolean);
+                            if (ids.length > 0)
+                                this.models = ids.slice(0, 100);
+                        }
+                        catch { /* keep existing models list */ }
+                        resolve(true);
+                    });
+                });
                 req.on('error', () => resolve(false));
                 req.on('timeout', () => { req.destroy(); resolve(false); });
                 req.end();
@@ -134,6 +151,12 @@ export class CustomProvider {
                 headers,
                 timeout: 300000,
             }, (res) => {
+                if ((res.statusCode || 0) >= 400) {
+                    let errBody = '';
+                    res.on('data', (chunk) => { errBody += chunk; });
+                    res.on('end', () => reject(new Error(`Custom API error ${res.statusCode}: ${errBody.slice(0, 300)}`)));
+                    return;
+                }
                 res.on('data', (chunk) => {
                     const lines = chunk.toString().split('\n');
                     for (const line of lines) {
@@ -155,7 +178,12 @@ export class CustomProvider {
                         }
                     }
                 });
-                res.on('end', () => resolve(fullText));
+                res.on('end', () => {
+                    if (fullText)
+                        resolve(fullText);
+                    else
+                        reject(new Error('Stream ended with no content (empty response from provider)'));
+                });
             });
             req.on('error', (e) => {
                 if (fullText)
