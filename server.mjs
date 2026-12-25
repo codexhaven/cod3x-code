@@ -288,22 +288,54 @@ const apiHandlers = {
         return { success: true, data: { response: result.output || result.summary, type: 'swarm', summary: result.summary } };
       }
 
-      // Regular chat with tool support
-      const systemPrompt = `You are Cod3x, an expert AI coding assistant developed by CodexHaven.
+      // Regular chat WITH tool loop (same protocol as the TUI):
+      // model emits <cod3x-tool> tags -> server executes via ToolRegistry
+      // -> result fed back -> repeat up to 10 turns.
+      const systemPrompt = `You are the AI assistant running inside Cod3x Code (a terminal/web coding CLI by CodexHaven) — Cod3x is the wrapper/app (UI, tools, routing); you are the underlying model generating replies via the configured provider. If asked your identity, answer with both layers (wrapper: Cod3x Code by CodexHaven; model/backend: your actual configured provider) and never claim Cod3x built the underlying model. Structure answers clearly: short heading/summary first, grouped bullet lists, blank line between narration and results, tables for comparisons.
 When you need to use a tool, format: <cod3x-tool>tool_name</cod3x-tool> followed by <cod3x-params>{"param": "value"}</cod3x-params>
+HARD RULES: when a task needs files, commands, search, or any external action, you MUST emit the tool call in that format and wait for its result; never invent listings or outputs. Make ONE tool call per turn.
 Available tool categories: filesystem, execution, git, code, search, network, browser, debug, ai, project
 Provide complete, working solutions with error handling.`;
 
-      const messages = [
+      let messages = [
         { role: 'system', content: systemPrompt },
         ...session.messages.slice(-20).map(m => ({ role: m.role, content: m.content })),
       ];
 
-      const response = await cod3x.llmFactory.chat(messages, {
-        model: model || cod3x.config.ai.model,
-        temperature: temperature || cod3x.config.ai.temperature,
-        maxTokens: cod3x.config.ai.maxTokens,
-      });
+      const toolContext = {
+        cwd: process.cwd(),
+        permissions: {
+          ask: async () => ({ granted: true, permanent: false }),
+          check: async () => true,
+        },
+        logger: cod3x.logger,
+        config: cod3x.config,
+        platform: cod3x.platform,
+        llm: cod3x.llmFactory.getPrimary(),
+      };
+
+      let response = '';
+      for (let turn = 0; turn < 10; turn++) {
+        response = await cod3x.llmFactory.chat(messages, {
+          model: model || cod3x.config.ai.model,
+          temperature: temperature || cod3x.config.ai.temperature,
+          maxTokens: cod3x.config.ai.maxTokens,
+        });
+        const m = response.match(/<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/s);
+        if (!m) break;
+        let result;
+        try {
+          cod3x.toolRegistry.setContext(toolContext);
+          result = await cod3x.toolRegistry.execute(m[1].trim(), JSON.parse(m[2].trim()));
+        } catch (e) {
+          result = { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+        messages = [
+          ...messages,
+          { role: 'assistant', content: response },
+          { role: 'user', content: `<tool_result>${String(result.output || result.error || '').slice(0, 4000)}</tool_result>\nContinue or give final answer.` },
+        ];
+      }
 
       session.messages.push({ role: 'assistant', content: response, timestamp: Date.now() });
       return { success: true, data: { response, type: 'chat' } };
