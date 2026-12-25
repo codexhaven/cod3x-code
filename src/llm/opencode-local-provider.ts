@@ -24,6 +24,25 @@ import { LLMProvider, ChatMessage, LLMOptions, Logger } from '@codex-types/index
 
 const DEFAULT_MODEL = 'opencode/muse-ember-1.1-free';
 
+/** Extract trimmed assistant text parts from `opencode run --format json` stdout. */
+export function extractTextParts(stdout: string): string[] {
+  const parts: string[] = [];
+  for (const line of stdout.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    try {
+      const evt = JSON.parse(trimmed);
+      if (evt?.type === 'text' && evt?.part?.type === 'text' && evt.part.text) {
+        const text = String(evt.part.text).trim();
+        if (text) parts.push(text);
+      }
+    } catch {
+      // ignore non-JSON lines (banners/warnings on stdout)
+    }
+  }
+  return parts;
+}
+
 export class OpencodeLocalProvider implements LLMProvider {
   id = 'opencode-local' as const;
   name = 'OpenCode (local binary)';
@@ -76,21 +95,9 @@ export class OpencodeLocalProvider implements LLMProvider {
         ['run', '--format', 'json', '-m', model, prompt],
         { timeout: 300000, maxBuffer: 16 * 1024 * 1024 },
         (err, stdout) => {
-          const texts: string[] = [];
-          for (const line of stdout.split('\n')) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith('{')) continue;
-            try {
-              const evt = JSON.parse(trimmed);
-              if (evt?.type === 'text' && evt?.part?.type === 'text' && evt.part.text) {
-                texts.push(evt.part.text);
-              }
-            } catch {
-              // ignore non-JSON lines (banners/warnings on stdout)
-            }
-          }
+          const texts = extractTextParts(stdout);
           if (texts.length > 0) {
-            resolve(texts.join(''));
+            resolve(texts.join('\n\n'));
           } else if (err) {
             reject(new Error(`opencode run failed (${model}): ${err.message}`));
           } else {

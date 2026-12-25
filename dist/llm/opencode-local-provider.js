@@ -20,6 +20,27 @@
  */
 import { execFile } from 'child_process';
 const DEFAULT_MODEL = 'opencode/muse-ember-1.1-free';
+/** Extract trimmed assistant text parts from `opencode run --format json` stdout. */
+export function extractTextParts(stdout) {
+    const parts = [];
+    for (const line of stdout.split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{'))
+            continue;
+        try {
+            const evt = JSON.parse(trimmed);
+            if (evt?.type === 'text' && evt?.part?.type === 'text' && evt.part.text) {
+                const text = String(evt.part.text).trim();
+                if (text)
+                    parts.push(text);
+            }
+        }
+        catch {
+            // ignore non-JSON lines (banners/warnings on stdout)
+        }
+    }
+    return parts;
+}
 export class OpencodeLocalProvider {
     id = 'opencode-local';
     name = 'OpenCode (local binary)';
@@ -65,23 +86,9 @@ export class OpencodeLocalProvider {
         const prompt = this.flatten(messages);
         return new Promise((resolve, reject) => {
             execFile(this.bin, ['run', '--format', 'json', '-m', model, prompt], { timeout: 300000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
-                const texts = [];
-                for (const line of stdout.split('\n')) {
-                    const trimmed = line.trim();
-                    if (!trimmed.startsWith('{'))
-                        continue;
-                    try {
-                        const evt = JSON.parse(trimmed);
-                        if (evt?.type === 'text' && evt?.part?.type === 'text' && evt.part.text) {
-                            texts.push(evt.part.text);
-                        }
-                    }
-                    catch {
-                        // ignore non-JSON lines (banners/warnings on stdout)
-                    }
-                }
+                const texts = extractTextParts(stdout);
                 if (texts.length > 0) {
-                    resolve(texts.join(''));
+                    resolve(texts.join('\n\n'));
                 }
                 else if (err) {
                     reject(new Error(`opencode run failed (${model}): ${err.message}`));

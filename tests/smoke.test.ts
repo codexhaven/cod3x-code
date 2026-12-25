@@ -3,7 +3,8 @@ import { definition as countTokensTool } from '../src/tools/code/count-tokens';
 import { PlatformDetector } from '../src/platform/detector';
 import { defaultConfig } from '../src/config/defaults';
 import { CustomProvider } from '../src/llm/custom-provider';
-import { OpencodeLocalProvider } from '../src/llm/opencode-local-provider';
+import { OpencodeLocalProvider, extractTextParts } from '../src/llm/opencode-local-provider';
+import { displayModel, fitText } from '../src/ui/header-utils';
 
 describe('count_tokens tool', () => {
   it('counts characters, words, lines and approx tokens for inline text', async () => {
@@ -99,5 +100,37 @@ describe('OpencodeLocalProvider', () => {
     const p = new OpencodeLocalProvider('/nonexistent/opencode-x', undefined as any);
     expect(await p.isAvailable()).toBe(false);
     expect(p.countTokens('12345678')).toBe(2);
+  });
+});
+
+describe('header layout helpers', () => {
+  it('strips the opencode/ prefix for display', () => {
+    expect(displayModel('opencode/muse-ember-1.1-free')).toBe('muse-ember-1.1-free');
+    expect(displayModel('gpt-4o')).toBe('gpt-4o');
+  });
+
+  it('truncates long model names with an ellipsis instead of overflowing', () => {
+    const long = 'a-very-long-model-name-over-26-chars';
+    const out = displayModel('opencode/' + long);
+    expect(out.length).toBe(26);
+    expect(out.endsWith('…')).toBe(true);
+  });
+
+  it('fitText respects the max width', () => {
+    expect(fitText('short', 10)).toBe('short');
+    expect(fitText('short', 3)).toBe('sh…');
+  });
+});
+
+describe('extractTextParts', () => {
+  it('extracts and trims text parts from opencode json events, ignoring noise', () => {
+    const stdout = [
+      'some banner line',
+      JSON.stringify({ type: 'step_start', part: { type: 'step-start' } }),
+      JSON.stringify({ type: 'text', part: { type: 'text', text: 'Listing your directory now.' } }),
+      JSON.stringify({ type: 'text', part: { type: 'text', text: '  Contents of /home:  ' } }),
+      JSON.stringify({ type: 'step_finish', part: { type: 'step-finish' } }),
+    ].join('\n');
+    expect(extractTextParts(stdout)).toEqual(['Listing your directory now.', 'Contents of /home:']);
   });
 });

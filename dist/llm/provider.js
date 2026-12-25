@@ -160,6 +160,13 @@ ${context?.platform ? `Current platform: ${context.platform}` : ''}
 ${context?.tools ? `Available tools: ${context.tools.join(', ')}` : ''}
 ${context?.agents ? `Available agents: ${context.agents.join(', ')}` : ''}
 
+## Formatting (important — users read this in a terminal)
+- Separate narration from results with a blank line; never glue sentences together ("...now.Contents..." is a bug).
+- Structure answers: short heading or one-line summary first, then grouped bullet lists (e.g. Directories / Files, Projects / Config / Files), then a closing line if needed.
+- For comparisons, prefer a small markdown table over dense prose.
+- End every sentence with proper punctuation and a space; keep paragraphs short.
+- Keep the <cod3x-tool> protocol exactly as specified below — formatting rules never apply inside tool-call blocks.
+
 When using tools:
 - Always validate parameters before calling tools
 - Provide complete, working code solutions

@@ -1,7 +1,12 @@
-import { jsxs as _jsxs, jsx as _jsx } from "react/jsx-runtime";
-import { Box, Text } from 'ink';
+import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
+import { Box, Text, useStdout } from 'ink';
+import { displayModel, fitText } from './header-utils.js';
 export const Header = ({ projectName, model, provider, platform, version, mode }) => {
-    return (_jsxs(Box, { flexDirection: "column", borderStyle: "double", borderColor: "cyan", paddingX: 2, paddingY: 1, children: [_jsx(Box, { justifyContent: "center", children: _jsxs(Text, { bold: true, color: "cyan", children: ['\u2554', ''.repeat(45), '\u2557'] }) }), _jsx(Box, { justifyContent: "center", children: _jsxs(Text, { bold: true, color: "green", children: ['\u2551', "  Cod3x Code v", version, " by CodexHaven ", '\u2551'] }) }), _jsx(Box, { justifyContent: "center", children: _jsxs(Text, { bold: true, color: "cyan", children: ['\u255A', ''.repeat(45), '\u255D'] }) }), _jsxs(Box, { justifyContent: "space-between", marginTop: 1, children: [_jsxs(Text, { color: "gray", children: ["Project: ", _jsx(Text, { color: "yellow", children: projectName })] }), _jsxs(Text, { color: "gray", children: ["Model: ", _jsx(Text, { color: "green", children: model })] }), _jsxs(Text, { color: "gray", children: ["Platform: ", _jsx(Text, { color: "magenta", children: platform })] }), _jsxs(Text, { color: "gray", children: ["Mode: ", _jsx(Text, { color: "blue", children: mode })] })] })] }));
+    const { stdout } = useStdout();
+    const width = stdout?.columns ?? 80;
+    const narrow = width < 72;
+    const field = (label, value, color) => (_jsxs(Text, { color: "gray", children: [label, ": ", _jsx(Text, { color: color, children: value })] }));
+    return (_jsxs(Box, { flexDirection: "column", borderStyle: "double", borderColor: "cyan", paddingX: 2, paddingY: 1, children: [_jsx(Box, { justifyContent: "center", children: _jsxs(Text, { bold: true, color: "green", children: ["Cod3x Code v", version, " by CodexHaven"] }) }), narrow ? (_jsxs(Box, { flexDirection: "column", marginTop: 1, children: [field('Project', fitText(projectName, Math.max(10, width - 16)), 'yellow'), field('Model', displayModel(model), 'green'), field('Provider', fitText(provider, Math.max(10, width - 18)), 'cyan'), field('Platform', platform, 'magenta'), field('Mode', mode, 'blue')] })) : (_jsxs(_Fragment, { children: [_jsxs(Box, { justifyContent: "space-between", marginTop: 1, children: [field('Project', fitText(projectName, 26), 'yellow'), field('Platform', platform, 'magenta')] }), _jsxs(Box, { justifyContent: "space-between", children: [field('Model', displayModel(model), 'green'), field('Provider', fitText(provider, 26), 'cyan'), field('Mode', mode, 'blue')] })] }))] }));
 };
 export default Header;
 //# sourceMappingURL=header.js.map
