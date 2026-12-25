@@ -371,12 +371,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           if (!args.length) {
             await llmFactory.checkAvailability();
             const prov = llmFactory.get(config.ai.provider);
-            const models = (prov?.models?.length ? prov.models : [config.ai.model]).slice(0, 30);
-            setPicker({
-              kind: 'model',
-              items: models,
-              index: Math.max(0, models.indexOf(config.ai.model)),
-            });
+            const allModels = prov?.models?.length ? prov.models : [config.ai.model];
+            const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].slice(0, 30);
+            setPicker({ kind: 'model', items: models, index: 0 });
           } else {
             config.ai.model = args.join(' ');
             setStatusMessage(`Model: ${config.ai.model}`);
@@ -520,12 +517,19 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           <Text bold color="cyan">
             {picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme'}
           </Text>
-          {picker.items.map((item, i) => (
-            <Text key={item} color={i === picker.index ? 'green' : 'gray'}>
-              {i === picker.index ? '❯ ' : '  '}{item}
-              {(picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''}
-            </Text>
-          ))}
+          {(() => {
+            const winSize = 10;
+            const winStart = Math.max(0, Math.min(picker.index - 4, Math.max(0, picker.items.length - winSize)));
+            return picker.items.slice(winStart, winStart + winSize).map((item, vi) => {
+              const i = winStart + vi;
+              return (
+                <Text key={item} color={i === picker.index ? 'green' : 'gray'}>
+                  {i === picker.index ? '❯ ' : '  '}{item}
+                  {(picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''}
+                </Text>
+              );
+            });
+          })()}
           <Text dimColor>↑↓ navigate · Enter select · Esc cancel</Text>
         </Box>
       )}

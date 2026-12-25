@@ -161,8 +161,16 @@ export class ConfigLoader {
             this.config.ai.temperature = parseFloat(env.COD3X_TEMPERATURE);
         if (env.COD3X_MAX_TOKENS)
             this.config.ai.maxTokens = parseInt(env.COD3X_MAX_TOKENS, 10);
-        if (env.COD3X_CUSTOM_BASE_URL)
+        if (env.COD3X_CUSTOM_BASE_URL) {
             this.config.ai.customBaseURL = env.COD3X_CUSTOM_BASE_URL;
+            // A configured custom endpoint implies the user wants the custom
+            // provider (unless they explicitly chose another via COD3X_PROVIDER
+            // or a config file) — otherwise bare `cod3x` silently uses the
+            // opencode-proxy default and custom models never appear.
+            if (!env.COD3X_PROVIDER && this.config.ai.provider === 'opencode-proxy') {
+                this.config.ai.provider = 'custom';
+            }
+        }
         if (env.COD3X_CUSTOM_API_KEY)
             this.config.ai.customApiKey = env.COD3X_CUSTOM_API_KEY;
         if (env.OPENCODE_PROXY_URL)
