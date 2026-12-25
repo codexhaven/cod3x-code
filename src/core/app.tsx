@@ -22,7 +22,7 @@ import {
   PlatformInfo,
 } from '@codex-types/index';
 import { ChatInterface } from '@ui/chat';
-import { filterCommands } from '@ui/slash-commands';
+import { filterCommands, SLASH_COMMANDS } from '@ui/slash-commands';
 import { StatusBar } from '@ui/status-bar';
 import { Header } from '@ui/header';
 import { useConversation } from '@hooks/use-conversation';
@@ -532,7 +532,27 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           if (!command) {
             sendMessage('Type a command name after / — press Tab or ↑↓ to pick from the list, or /help.', 'system');
           } else {
-            const sugg = filterCommands('/' + command).slice(0, 3).map((c) => '/' + c.name);
+            const lev = (a: string, b: string): number => {
+              const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+              for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+              for (let i = 1; i <= a.length; i++) {
+                for (let j = 1; j <= b.length; j++) {
+                  dp[i][j] = Math.min(
+                    dp[i - 1][j] + 1,
+                    dp[i][j - 1] + 1,
+                    dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+                  );
+                }
+              }
+              return dp[a.length][b.length];
+            };
+            const fuzzy = SLASH_COMMANDS.filter(
+              (c) => lev(command, c.name) <= 2 || c.aliases?.some((al) => lev(command, al) <= 2),
+            );
+            const sugg = (filterCommands('/' + command).concat(fuzzy as any) as any[])
+              .filter((c, i, arr) => arr.findIndex((x: any) => x.name === c.name) === i)
+              .slice(0, 3)
+              .map((c) => '/' + c.name);
             sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
           }
       }

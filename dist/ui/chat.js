@@ -73,8 +73,8 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         setCursor(target.start + Math.min(cursorCol, target.text.length));
         return true;
     };
-    const submitInput = useCallback(async () => {
-        const value = input;
+    const submitInput = useCallback(async (override) => {
+        const value = override ?? input;
         if (!value.trim())
             return;
         setInput('');
@@ -112,6 +112,26 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 if (c)
                     setInputCursor('/' + c.name + (c.args ? ' ' : ''), ('/' + c.name + (c.args ? ' ' : '')).length);
                 return;
+            }
+            if (key.return) {
+                const c = suggestions[Math.min(paletteIndex, suggestions.length - 1)];
+                const typed = input.slice(1).toLowerCase();
+                const exact = c && (c.name === typed || c.aliases?.includes(typed));
+                if (c && !exact) {
+                    // Half-typed or misspelled command: accept the highlighted
+                    // suggestion instead of submitting the fragment. Commands
+                    // taking arguments complete the name and wait for args;
+                    // argument-less commands complete and run immediately.
+                    const completed = '/' + c.name + (c.args ? ' ' : '');
+                    if (c.args) {
+                        setInputCursor(completed, completed.length);
+                    }
+                    else {
+                        void submitInput(completed);
+                    }
+                    return;
+                }
+                // exact match: fall through to normal submit below
             }
         }
         if (key.return) {

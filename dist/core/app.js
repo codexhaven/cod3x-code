@@ -11,7 +11,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useState, useCallback, useEffect } from 'react';
 import { Box, Text, useInput, useApp } from 'ink';
 import { ChatInterface } from '../ui/chat.js';
-import { filterCommands } from '../ui/slash-commands.js';
+import { filterCommands, SLASH_COMMANDS } from '../ui/slash-commands.js';
 import { StatusBar } from '../ui/status-bar.js';
 import { Header } from '../ui/header.js';
 import { useConversation } from '../hooks/use-conversation.js';
@@ -470,7 +470,22 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     sendMessage('Type a command name after / — press Tab or ↑↓ to pick from the list, or /help.', 'system');
                 }
                 else {
-                    const sugg = filterCommands('/' + command).slice(0, 3).map((c) => '/' + c.name);
+                    const lev = (a, b) => {
+                        const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+                        for (let j = 0; j <= b.length; j++)
+                            dp[0][j] = j;
+                        for (let i = 1; i <= a.length; i++) {
+                            for (let j = 1; j <= b.length; j++) {
+                                dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+                            }
+                        }
+                        return dp[a.length][b.length];
+                    };
+                    const fuzzy = SLASH_COMMANDS.filter((c) => lev(command, c.name) <= 2 || c.aliases?.some((al) => lev(command, al) <= 2));
+                    const sugg = filterCommands('/' + command).concat(fuzzy)
+                        .filter((c, i, arr) => arr.findIndex((x) => x.name === c.name) === i)
+                        .slice(0, 3)
+                        .map((c) => '/' + c.name);
                     sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
                 }
         }
