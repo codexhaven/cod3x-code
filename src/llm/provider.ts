@@ -90,6 +90,15 @@ export class LLMProviderFactory {
       )
     );
 
+    // User-registered custom providers (from .cod3xrc ai.customProviders)
+    for (const [name, cp] of Object.entries(this.config.ai.customProviders || {})) {
+      if (!cp?.baseURL || this.providers.has(name as any)) continue;
+      const prov: any = new CustomProvider(cp.baseURL, cp.apiKey, this.logger);
+      prov.id = name;
+      if (cp.model) prov.models = [cp.model];
+      this.providers.set(name as any, prov);
+    }
+
     // Local OpenCode binary (no proxy/key needed, incl. free models)
     this.providers.set(
       'opencode-local',
@@ -209,6 +218,15 @@ export class LLMProviderFactory {
     if (!this.providers.has(type)) throw new Error(`Unknown provider: ${type}`);
     this.config.ai.provider = type;
     this.fallbackChain = [type, ...this.fallbackChain.filter((t) => t !== type)];
+  }
+
+  /** Register a user-added OpenAI-compatible provider at runtime. */
+  registerCustom(name: string, baseURL: string, apiKey?: string, model?: string): void {
+    if (this.providers.has(name as any)) throw new Error(`Provider already exists: ${name}`);
+    const prov: any = new CustomProvider(baseURL, apiKey, this.logger);
+    prov.id = name;
+    if (model) prov.models = [model];
+    this.providers.set(name as any, prov);
   }
 
   /** Cancel any in-flight provider work (e.g. local subprocesses). */

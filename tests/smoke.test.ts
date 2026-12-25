@@ -175,10 +175,33 @@ describe('slash command palette filtering', () => {
   it('matches aliases (quit -> exit, usage -> tokens)', () => {
     expect(filterCommands('/qu').map((c) => c.name)).toContain('exit');
     expect(filterCommands('/us').map((c) => c.name)).toContain('tokens');
+    expect(filterCommands('/providers').map((c) => c.name)).toContain('provider');
+    expect(filterCommands('/provid').map((c) => c.name)).toContain('provider');
   });
 
   it('returns nothing for non-slash input or while typing arguments', () => {
     expect(filterCommands('hello')).toEqual([]);
     expect(filterCommands('/models gpt')).toEqual([]);
+  });
+});
+
+describe('custom provider registration', () => {
+  it('registers a user-added provider from config and can switch to it', () => {
+    const cfg = JSON.parse(JSON.stringify(defaultConfig));
+    cfg.ai.customProviders = { acme: { baseURL: 'https://api.acme.example/v1', apiKey: 'k', model: 'acme-1' } };
+    const f = new LLMProviderFactory(cfg, console as any);
+    const prov: any = f.get('acme' as any);
+    expect(prov).toBeTruthy();
+    expect(prov.models).toContain('acme-1');
+    f.setPrimary('acme' as any);
+    expect(f.getPrimary().id).toBe('acme');
+  });
+
+  it('registerCustom adds a provider at runtime and rejects duplicates', () => {
+    const cfg = JSON.parse(JSON.stringify(defaultConfig));
+    const f = new LLMProviderFactory(cfg, console as any);
+    f.registerCustom('myapi', 'https://api.my.example/v1', 'secret', 'm1');
+    expect(f.get('myapi' as any)).toBeTruthy();
+    expect(() => f.registerCustom('myapi', 'https://x.example/v1')).toThrow();
   });
 });

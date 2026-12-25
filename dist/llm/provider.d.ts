@@ -48,6 +48,8 @@ export declare class LLMProviderFactory {
     stream(messages: ChatMessage[], onToken: (token: string) => void, options?: LLMOptions): Promise<string>;
     /** Switch the primary provider (rebuilds the fallback order). */
     setPrimary(type: LLMProviderType): void;
+    /** Register a user-added OpenAI-compatible provider at runtime. */
+    registerCustom(name: string, baseURL: string, apiKey?: string, model?: string): void;
     /** Cancel any in-flight provider work (e.g. local subprocesses). */
     cancelAll(): void;
     /**

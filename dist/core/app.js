@@ -34,6 +34,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const [statusMessage, setStatusMessage] = useState('Ready');
     const [showBanner, setShowBanner] = useState(true);
     const [picker, setPicker] = useState(null);
+    const [providerForm, setProviderForm] = useState(null);
     const { messages, sendMessage, clearMessages, compact } = useConversation({
         config,
         logger,
@@ -84,6 +85,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             sendMessage(`Model switched to ${item} (this session)`, 'system');
         }
         else if (picker.kind === 'provider') {
+            if (item === '__add__') {
+                setProviderForm({ step: 0, name: '', baseURL: '', apiKey: '', model: '' });
+                setStatusMessage('Adding custom provider…');
+                return;
+            }
             llmFactory.setPrimary(item);
             setStatusMessage(`Provider: ${item}`);
             sendMessage(`Provider switched to ${item}`, 'system');
@@ -96,6 +102,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     }, [picker, config, llmFactory, sendMessage]);
     // Keyboard shortcuts
     useInput((input, key) => {
+        if (providerForm && key.escape) {
+            setProviderForm(null);
+            setStatusMessage('Cancelled');
+            return;
+        }
         if (picker) {
             if (key.upArrow) {
                 setPicker((pk) => (pk ? { ...pk, index: (pk.index - 1 + pk.items.length) % pk.items.length } : pk));
@@ -134,6 +145,72 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         }
     });
     const handleSendMessage = useCallback(async (content) => {
+        if (providerForm) {
+            const answer = content.trim();
+            const fields = ['name', 'baseURL', 'apiKey', 'model'];
+            const field = fields[providerForm.step];
+            if (field === 'name') {
+                if (!/^[a-z0-9][a-z0-9-_]*$/i.test(answer)) {
+                    sendMessage('Invalid provider name — use letters/numbers/-/_ only.', 'system');
+                    return;
+                }
+                if (llmFactory.get(answer)) {
+                    sendMessage(`Provider "${answer}" already exists — pick another name.`, 'system');
+                    return;
+                }
+            }
+            if (field === 'baseURL') {
+                try {
+                    const u = new URL(answer);
+                    if (!['http:', 'https:'].includes(u.protocol))
+                        throw new Error('bad protocol');
+                }
+                catch {
+                    sendMessage('Invalid base URL — expected e.g. https://api.example.com/v1', 'system');
+                    return;
+                }
+            }
+            if (field === 'apiKey' && !answer) {
+                sendMessage('API key is required (type it, or paste a dummy for local endpoints).', 'system');
+                return;
+            }
+            const next = { ...providerForm, [field]: answer };
+            if (providerForm.step < 3) {
+                setProviderForm({ ...next, step: providerForm.step + 1 });
+                setStatusMessage(`Custom provider: step ${providerForm.step + 2}/4`);
+                return;
+            }
+            setProviderForm(null);
+            try {
+                llmFactory.registerCustom(next.name, next.baseURL, next.apiKey, next.model || undefined);
+            }
+            catch (e) {
+                sendMessage(`Could not add provider: ${e.message}`, 'system');
+                return;
+            }
+            try {
+                const fsMod = await import('fs/promises');
+                const pathMod = await import('path');
+                const cfgPath = pathMod.join(process.cwd(), '.cod3xrc');
+                let fileCfg = {};
+                try {
+                    fileCfg = JSON.parse(await fsMod.readFile(cfgPath, 'utf-8'));
+                }
+                catch { /* new file */ }
+                fileCfg.ai = { ...(fileCfg.ai || {}), customProviders: { ...(fileCfg.ai?.customProviders || {}), [next.name]: { baseURL: next.baseURL, apiKey: next.apiKey, ...(next.model ? { model: next.model } : {}) } } };
+                await fsMod.writeFile(cfgPath, JSON.stringify(fileCfg, null, 2) + '\n');
+            }
+            catch (e) {
+                sendMessage(`Provider registered for this session but could not persist to .cod3xrc: ${e.message}`, 'system');
+            }
+            llmFactory.setPrimary(next.name);
+            config.ai.provider = next.name;
+            if (next.model)
+                config.ai.model = next.model;
+            setStatusMessage(`Provider: ${next.name}`);
+            sendMessage(`Custom provider "${next.name}" added and activated (saved to .cod3xrc). Use /models to pick its models.`, 'assistant');
+            return;
+        }
         setIsThinking(true);
         setStatusMessage('Thinking...');
         addStep('llm_request', 'Processing user message', { input: content });
@@ -264,7 +341,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setIsThinking(false);
             setStatusMessage('Ready');
         }
-    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep]);
+    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory]);
     const handleSlashCommand = useCallback(async (command, args) => {
         switch (command) {
             case 'exit':
@@ -327,9 +404,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
                 break;
             }
-            case 'provider': {
+            case 'provider':
+            case 'providers': {
                 if (!args.length) {
-                    const ids = llmFactory.getAll().map((pr) => pr.id);
+                    const ids = [...llmFactory.getAll().map((pr) => pr.id), '__add__'];
                     setPicker({ kind: 'provider', items: ids, index: Math.max(0, ids.indexOf(config.ai.provider)) });
                 }
                 else {
@@ -397,9 +475,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const winStart = Math.max(0, Math.min(picker.index - 4, Math.max(0, picker.items.length - winSize)));
                         return picker.items.slice(winStart, winStart + winSize).map((item, vi) => {
                             const i = winStart + vi;
-                            return (_jsxs(Text, { color: i === picker.index ? 'green' : 'gray', children: [i === picker.index ? '❯ ' : '  ', item, (picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''] }, item));
+                            return (_jsxs(Text, { color: i === picker.index ? 'green' : 'gray', children: [i === picker.index ? '❯ ' : '  ', item === '__add__' ? '+ Add custom provider…' : item, (picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''] }, item));
                         });
-                    })(), _jsx(Text, { dimColor: true, children: "\u2191\u2193 navigate \u00B7 Enter select \u00B7 Esc cancel" })] })), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
+                    })(), _jsx(Text, { dimColor: true, children: "\u2191\u2193 navigate \u00B7 Enter select \u00B7 Esc cancel" })] })), providerForm && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "yellow", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "yellow", children: ["Add custom provider \u2014 step ", providerForm.step + 1, "/4: ", ['Provider name (e.g. nvidia)', 'Base URL (e.g. https://api.example.com/v1)', 'API key', 'Model (blank = auto-detect via /models)'][providerForm.step]] }), _jsxs(Text, { dimColor: true, children: ["Name: ", providerForm.name || '—', " \u00B7 URL: ", providerForm.baseURL || '—', " \u00B7 Key: ", providerForm.apiKey ? '••••' + providerForm.apiKey.slice(-4) : '—', " \u00B7 Model: ", providerForm.model || '—'] }), _jsx(Text, { dimColor: true, children: "Type the answer below + Enter \u00B7 Esc cancel" })] })), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
 };
 export default Cod3xApp;
 //# sourceMappingURL=app.js.map

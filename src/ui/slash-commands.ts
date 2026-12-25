@@ -13,7 +13,7 @@ export interface SlashCommand {
 export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'exit', description: 'Exit Cod3x', aliases: ['quit'] },
   { name: 'models', description: 'Show or switch model', args: '[name]', aliases: ['model'] },
-  { name: 'provider', description: 'Show or switch provider', args: '[name]' },
+  { name: 'provider', description: 'Show or switch provider', args: '[name]', aliases: ['providers'] },
   { name: 'sessions', description: 'Show session info' },
   { name: 'theme', description: 'Show or switch theme', args: '[name]' },
   { name: 'status', description: 'Show status' },

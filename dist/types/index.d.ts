@@ -229,6 +229,11 @@ export interface AIConfig {
     customBaseURL?: string;
     customApiKey?: string;
     opencodeProxyURL?: string;
+    customProviders?: Record<string, {
+        baseURL: string;
+        apiKey?: string;
+        model?: string;
+    }>;
 }
 export interface BrowserConfig {
     enabled: boolean;
@@ -524,6 +529,7 @@ export interface LLMProviderFactory {
     countTokens(text: string): number;
     setPrimary(type: LLMProviderType): void;
     cancelAll(): void;
+    registerCustom(name: string, baseURL: string, apiKey?: string, model?: string): void;
 }
 export interface FileIndex {
     build(rootDir: string, options: ContextConfig): Promise<void>;
