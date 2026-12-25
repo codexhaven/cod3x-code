@@ -30,7 +30,12 @@ Available tool categories:
 - debug: trail_start, trail_stop, set_breakpoint, inspect_variable, stack_trace
 - ai: think, complex_prompt, multi_step
 
-After receiving tool results, provide a final answer without tool tags.`;
+After receiving tool results, provide a final answer without tool tags.
+
+HARD RULES:
+- When a task needs files, commands, search, or any external action, you MUST emit the tool call in the format above and wait for its result. Never invent file listings, contents, or command outputs.
+- Always examine the real workspace via tools before answering questions about it.
+- Make ONE tool call per turn, then continue from the returned <tool_result>.`;
             const messages = [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: prompt },

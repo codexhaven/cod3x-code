@@ -83,7 +83,7 @@ export class OpencodeLocalProvider implements LLMProvider {
     const transcript = messages
       .map((m) => `[${m.role}]\n${m.content}`)
       .join('\n\n');
-    return `${transcript}\n\n[assistant]\nRespond to the last user message.`;
+    return `${transcript}\n\nIMPORTANT BACKEND MODE: You are the language model behind Cod3x Code, not the outer agent. Do NOT call your own tools, read files, or run commands yourself, and do not merely describe actions. Reply with plain text only. If a Cod3x tool is needed, emit it exactly in the <cod3x-tool>name</cod3x-tool><cod3x-params>{...}</cod3x-params> format from the system instructions and nothing else.\n\n[assistant]\nRespond to the last user message.`;
   }
 
   async chat(messages: ChatMessage[], options?: LLMOptions): Promise<string> {
