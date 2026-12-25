@@ -37,7 +37,7 @@ The launcher presents a menu with these options:
 
 1. **Normal Mode** (default) - Asks for confirmation before destructive operations (write files, execute bash, delete files)
 2. **Limitless Mode** - Auto-executes all tool calls without confirmation (use with caution)
-3. **Web Dashboard** - Starts the web UI at `http://localhost:9000` and opens it in your browser
+3. **API Server** - Starts the headless API server at `http://localhost:9000` for terminal/API clients (no web UI)
 4. **Change Provider** - Interactive wizard to switch between AI providers
 5. **Setup Offline** - Configure Ollama local models for offline use
 6. **Resume Session** - Resume a previous chat session by ID

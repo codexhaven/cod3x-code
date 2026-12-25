@@ -46,7 +46,6 @@
   "pkg": {
     "assets": [
       "server.mjs",
-      "index.html",
       "launchers/**/*",
       "tools/**/*"
     ],

@@ -30,7 +30,7 @@ Cod3x Code is a comprehensive, production-ready open-source alternative to propr
 | File References | @filename | @filename |
 | Streaming | Yes | Yes |
 | Non-Interactive | Yes (CI/CD) | Yes |
-| Web UI | **Built-in server** | No |
+| API Server | **Headless `cod3x serve`** (terminal/API only) | No |
 | Cost | **Free (via opencode-free-proxy)** | $20-200/month |
 
 ## Quick Start

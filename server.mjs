@@ -4,7 +4,7 @@
  * Cod3x Web Server - Cod3x Code v4.0
  * Developed by CodexHaven
  *
- * Standalone web server that serves a clean web UI and connects
+ * Standalone headless API server for terminal/API clients (no web UI) that connects
  * to the REAL Cod3x agent system via compiled dist/ code.
  *
  * Hardened for portable mode:
@@ -422,66 +422,7 @@ Provide complete, working solutions with error handling.`;
   },
 };
 
-// ─── Load HTML UI ───
-let HTML_UI = '';
-try {
-  HTML_UI = await fs.readFile(path.join(__dirname, 'index.html'), 'utf-8');
-} catch (error) {
-  console.log('⚠️  index.html not found, using fallback UI');
-  HTML_UI = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cod3x Code v4.0</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
-      background: #0a0a0a; color: #e0e0e0;
-      display: flex; justify-content: center; align-items: center;
-      height: 100vh; text-align: center;
-    }
-    .container { max-width: 600px; padding: 2rem; }
-    h1 { font-size: 3rem; color: #00D4AA; margin-bottom: 1rem; }
-    p { color: #888; line-height: 1.6; margin-bottom: 1rem; }
-    .status { display: inline-block; padding: 0.5rem 1rem; border-radius: 4px; font-size: 0.875rem; }
-    .status.ok { background: rgba(0, 212, 170, 0.1); color: #00D4AA; }
-    .status.error { background: rgba(255, 68, 68, 0.1); color: #ff4444; }
-    .api { margin-top: 2rem; font-size: 0.75rem; color: #555; }
-    .api code { background: #1a1a1a; padding: 0.25rem 0.5rem; border-radius: 3px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <h1>Cod3x Code v4.0</h1>
-    <p>Developed by <strong style="color:#00D4AA;">CodexHaven</strong></p>
-    <p>The Open-Source Claude Code Alternative</p>
-    <div class="status ok" id="status">Server Running</div>
-    <div class="api">
-      <p>API Endpoints:</p>
-      <p><code>GET /api/health</code> - Health check</p>
-      <p><code>POST /api/chat</code> - Chat interface</p>
-      <p><code>GET /api/tools</code> - List tools</p>
-    </div>
-  </div>
-  <script>
-    fetch('/api/health')
-      .then(r => r.json())
-      .then(d => {
-        const el = document.getElementById('status');
-        el.textContent = d.data?.cod3xInitialized ? 'Cod3x Ready' : 'Limited Mode';
-        el.className = d.data?.cod3xInitialized ? 'status ok' : 'status error';
-      })
-      .catch(() => {
-        const el = document.getElementById('status');
-        el.textContent = 'Connection Error';
-        el.className = 'status error';
-      });
-  </script>
-</body>
-</html>`;
-}
+// API-only server: no web UI. Terminal/API clients connect to /api/*.
 
 // ─── HTTP Server ───
 const server = http.createServer(async (req, res) => {
@@ -501,10 +442,18 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = url.pathname;
 
-  // Static files
+  // Root: JSON index (no web UI — terminal/API clients only)
   if (pathname === '/' || pathname === '/index.html') {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(HTML_UI);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      name: 'Cod3x Code', version: '4.0.0', mode: 'terminal/API only (no web UI)',
+      endpoints: {
+        health: 'GET /api/health', status: 'GET /api/status',
+        tools: 'GET /api/tools', agents: 'GET /api/agents',
+        chat: 'POST /api/chat', tool: 'POST /api/tool/:name',
+        swarm: 'POST /api/swarm', config: 'GET /api/config', sessions: 'GET /api/sessions',
+      },
+    }));
     return;
   }
 
@@ -576,7 +525,7 @@ const server = http.createServer(async (req, res) => {
 
 // ─── Start ───
 async function main() {
-  console.log('\n🔷 Cod3x Code v4.0 Web Server by CodexHaven');
+  console.log('\n🔷 Cod3x Code v4.0 API Server by CodexHaven');
   console.log('═══════════════════════════════════════════\n');
 
   if (PORTABLE_TOKEN) {
@@ -590,7 +539,7 @@ async function main() {
   }
 
   server.listen(PORT, BIND_HOST, () => {
-    console.log(`\n🌐 Web UI: http://localhost:${PORT}`);
+    console.log(`\n🌐 API: http://localhost:${PORT} (terminal/API clients only)`);
     console.log(`📡 API: http://localhost:${PORT}/api`);
     if (BIND_HOST === '127.0.0.1') {
       console.log('🔒 Localhost only (set COD3X_BIND_ALL=1 to allow remote access)');

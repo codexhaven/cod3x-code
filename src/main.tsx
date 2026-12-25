@@ -245,6 +245,20 @@ program
     await doctorCommand.execute();
   });
 
+// ═══ Serve Command ═══
+program
+  .command('serve')
+  .description('Start the headless Cod3x API server (terminal/API clients only — no web UI)')
+  .option('-p, --port <port>', 'Port (default 9000)', '9000')
+  .option('--host <host>', 'Bind host: 127.0.0.1 (default) or 0.0.0.0 for all interfaces', '127.0.0.1')
+  .action(async (options) => {
+    const { spawn } = await import('child_process');
+    const serverPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'server.mjs');
+    const env = { ...process.env, COD3X_BIND_ALL: options.host === '0.0.0.0' ? '1' : process.env.COD3X_BIND_ALL };
+    const child = spawn(process.execPath, [serverPath, String(options.port)], { stdio: 'inherit', env });
+    child.on('exit', (code) => process.exit(code ?? 0));
+  });
+
 // ═══ Swarm Command ═══
 program
   .command('swarm')

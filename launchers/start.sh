@@ -146,12 +146,7 @@ run_chat() {
 }
 
 run_dashboard() {
-    echo "[*] Starting Web Dashboard on http://localhost:9000..."
-    if command -v xdg-open &> /dev/null; then
-        xdg-open http://localhost:9000 &
-    elif command -v open &> /dev/null; then
-        open http://localhost:9000 &
-    fi
+    echo "[*] Starting API server on http://localhost:9000 (terminal/API only, no web UI)..."
 
     if [[ -x "$NODE_EXE" && "$NODE_EXE" != "node" ]]; then
         "$NODE_EXE" "$ROOT/engine/node_modules/cod3x-code/server.mjs" 9000
@@ -197,7 +192,7 @@ show_menu() {
     echo ""
     echo "  [1] Normal Mode     - Ask before destructive operations"
     echo "  [2] Limitless Mode  - Auto-execute, no prompts"
-    echo "  [3] Web Dashboard   - Open http://localhost:9000"
+    echo "  [3] API Server      - Headless API on http://localhost:9000 (cod3x serve)"
     echo "  [4] Change Provider - Switch AI provider"
     echo "  [5] Setup Offline   - Configure Ollama local models"
     echo "  [6] Resume Session  - Resume a previous session"
