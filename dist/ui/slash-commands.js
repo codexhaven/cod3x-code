@@ -1,0 +1,39 @@
+/**
+ * Slash-command registry for the chat UI (pure data + filtering,
+ * unit-testable without Ink).
+ */
+export const SLASH_COMMANDS = [
+    { name: 'exit', description: 'Exit Cod3x', aliases: ['quit'] },
+    { name: 'models', description: 'Show or switch model', args: '[name]', aliases: ['model'] },
+    { name: 'provider', description: 'Show or switch provider', args: '[name]' },
+    { name: 'sessions', description: 'Show session info' },
+    { name: 'theme', description: 'Show or switch theme', args: '[name]' },
+    { name: 'status', description: 'Show status' },
+    { name: 'tools', description: 'List all tools' },
+    { name: 'agents', description: 'List all agents' },
+    { name: 'swarm', description: 'Execute with swarm', args: '<task>' },
+    { name: 'trail', description: 'Toggle trail view' },
+    { name: 'doctor', description: 'Run diagnostics' },
+    { name: 'version', description: 'Show version info' },
+    { name: 'tokens', description: 'Show usage this session', aliases: ['usage'] },
+    { name: 'new', description: 'Start a new session' },
+    { name: 'clear', description: 'Clear conversation' },
+    { name: 'compact', description: 'Compact conversation' },
+    { name: 'help', description: 'Show help' },
+];
+/**
+ * Filter commands by the typed input (which must start with '/').
+ * Returns [] once the user is typing arguments (input contains a space),
+ * so the palette only assists while choosing the command itself.
+ */
+export function filterCommands(input) {
+    if (!input.startsWith('/'))
+        return [];
+    const typed = input.slice(1).toLowerCase();
+    if (typed.includes(' '))
+        return [];
+    if (!typed)
+        return SLASH_COMMANDS;
+    return SLASH_COMMANDS.filter((c) => c.name.startsWith(typed) || c.aliases?.some((a) => a.startsWith(typed)));
+}
+//# sourceMappingURL=slash-commands.js.map

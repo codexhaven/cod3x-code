@@ -6,6 +6,7 @@ import { CustomProvider } from '../src/llm/custom-provider';
 import { OpencodeLocalProvider, extractTextParts } from '../src/llm/opencode-local-provider';
 import { LLMProviderFactory } from '../src/llm/provider';
 import { displayModel, fitText } from '../src/ui/header-utils';
+import { filterCommands } from '../src/ui/slash-commands';
 
 describe('count_tokens tool', () => {
   it('counts characters, words, lines and approx tokens for inline text', async () => {
@@ -158,5 +159,26 @@ describe('identity wrapper + provider switching', () => {
   it('opencode-local cancel() is safe with no active child', () => {
     const p = new OpencodeLocalProvider('opencode', undefined as any);
     expect(() => p.cancel()).not.toThrow();
+  });
+});
+
+describe('slash command palette filtering', () => {
+  it('shows all commands for a bare slash', () => {
+    expect(filterCommands('/').length).toBeGreaterThan(10);
+  });
+
+  it('filters by prefix as the user types', () => {
+    const names = filterCommands('/mod').map((c) => c.name);
+    expect(names).toContain('models');
+  });
+
+  it('matches aliases (quit -> exit, usage -> tokens)', () => {
+    expect(filterCommands('/qu').map((c) => c.name)).toContain('exit');
+    expect(filterCommands('/us').map((c) => c.name)).toContain('tokens');
+  });
+
+  it('returns nothing for non-slash input or while typing arguments', () => {
+    expect(filterCommands('hello')).toEqual([]);
+    expect(filterCommands('/models gpt')).toEqual([]);
   });
 });

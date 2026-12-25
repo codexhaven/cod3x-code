@@ -22,12 +22,24 @@ import {
   PlatformInfo,
 } from '@codex-types/index';
 import { ChatInterface } from '@ui/chat';
+import { filterCommands } from '@ui/slash-commands';
 import { StatusBar } from '@ui/status-bar';
 import { Header } from '@ui/header';
 import { useConversation } from '@hooks/use-conversation';
 import { useTools } from '@hooks/use-tools';
 import { useStreaming } from '@hooks/use-streaming';
 import { useTrail } from '@hooks/use-trail';
+
+const THEMES: Record<string, Record<string, string>> = {
+  codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
+  midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
+  mono: { user: 'white', assistant: 'white', muted: 'dim', codexhaven: '#9ca3af', primary: '#9ca3af' },
+};
+
+function applyTheme(config: Config, name: string): void {
+  Object.assign(config.ui.colors, THEMES[name]);
+  (config as any)._themeName = name;
+}
 
 interface Cod3xAppProps {
   config: Config;
@@ -59,6 +71,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [isThinking, setIsThinking] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Ready');
   const [showBanner, setShowBanner] = useState(true);
+  const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme'; items: string[]; index: number } | null>(null);
 
   const { messages, sendMessage, clearMessages, compact } = useConversation({
     config,
@@ -100,8 +113,40 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     setTimeout(() => process.exit(0), 800).unref();
   }, [exit, llmFactory]);
 
+  const applyPickerSelection = useCallback(() => {
+    if (!picker) return;
+    const item = picker.items[picker.index];
+    setPicker(null);
+    if (!item) return;
+    if (picker.kind === 'model') {
+      config.ai.model = item;
+      setStatusMessage(`Model: ${item}`);
+      sendMessage(`Model switched to ${item} (this session)`, 'system');
+    } else if (picker.kind === 'provider') {
+      llmFactory.setPrimary(item as any);
+      setStatusMessage(`Provider: ${item}`);
+      sendMessage(`Provider switched to ${item}`, 'system');
+    } else if (picker.kind === 'theme') {
+      applyTheme(config, item);
+      setStatusMessage(`Theme: ${item}`);
+      sendMessage(`Theme switched to ${item} (this session)`, 'system');
+    }
+  }, [picker, config, llmFactory, sendMessage]);
+
   // Keyboard shortcuts
   useInput((input, key) => {
+    if (picker) {
+      if (key.upArrow) {
+        setPicker((pk) => (pk ? { ...pk, index: (pk.index - 1 + pk.items.length) % pk.items.length } : pk));
+      } else if (key.downArrow) {
+        setPicker((pk) => (pk ? { ...pk, index: (pk.index + 1) % pk.items.length } : pk));
+      } else if (key.return) {
+        applyPickerSelection();
+      } else if (key.escape) {
+        setPicker(null);
+      }
+      return;
+    }
     if (key.escape) {
       if (isThinking || isStreaming) {
         setIsThinking(false);
@@ -326,11 +371,12 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           if (!args.length) {
             await llmFactory.checkAvailability();
             const prov = llmFactory.get(config.ai.provider);
-            const models = (prov?.models?.length ? prov.models : [config.ai.model]).slice(0, 20);
-            sendMessage(
-              `Models (${config.ai.provider}, first 20):\n${models.map((m) => `  ${m === config.ai.model ? '✓ ' : ''}${m}`).join('\n')}\n\nSwitch with /models <name> (this session only)`,
-              'system'
-            );
+            const models = (prov?.models?.length ? prov.models : [config.ai.model]).slice(0, 30);
+            setPicker({
+              kind: 'model',
+              items: models,
+              index: Math.max(0, models.indexOf(config.ai.model)),
+            });
           } else {
             config.ai.model = args.join(' ');
             setStatusMessage(`Model: ${config.ai.model}`);
@@ -347,35 +393,27 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         }
         case 'theme': {
-          const THEMES: Record<string, Record<string, string>> = {
-            codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
-            midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
-            mono: { user: 'white', assistant: 'white', muted: 'dim', codexhaven: '#9ca3af', primary: '#9ca3af' },
-          };
+          const names = Object.keys(THEMES);
           const curTheme = (config as any)._themeName || 'codexhaven';
           if (!args.length) {
-            sendMessage(`Theme: ${curTheme}\nAvailable: ${Object.keys(THEMES).join(', ')}\nSwitch with /theme <name>`, 'system');
+            setPicker({ kind: 'theme', items: names, index: Math.max(0, names.indexOf(curTheme)) });
           } else if (THEMES[args[0]]) {
-            Object.assign(config.ui.colors, THEMES[args[0]]);
-            (config as any)._themeName = args[0];
+            applyTheme(config, args[0]);
             setStatusMessage(`Theme: ${args[0]}`);
             sendMessage(`Theme switched to ${args[0]} (this session)`, 'system');
           } else {
-            sendMessage(`Unknown theme: ${args[0]}\nAvailable: ${Object.keys(THEMES).join(', ')}`, 'system');
+            sendMessage(`Unknown theme: ${args[0]}\nAvailable: ${names.join(', ')}`, 'system');
           }
           break;
         }
         case 'provider': {
           if (!args.length) {
-            const av = await llmFactory.checkAvailability();
-            sendMessage(
-              `Providers:\n${av.map((a) => `  ${a.available ? '✓' : '✗'} ${a.type}${a.type === config.ai.provider ? ' (current)' : ''}`).join('\n')}\nSwitch with /provider <name>`,
-              'system'
-            );
+            const ids = llmFactory.getAll().map((pr) => pr.id);
+            setPicker({ kind: 'provider', items: ids, index: Math.max(0, ids.indexOf(config.ai.provider)) });
           } else {
             const target = args[0] as any;
             if (!llmFactory.get(target)) {
-              sendMessage(`Unknown provider: ${target}\nAvailable: ${llmFactory.getAll().map((p) => p.id).join(', ')}`, 'system');
+              sendMessage(`Unknown provider: ${target}\nAvailable: ${llmFactory.getAll().map((pr) => pr.id).join(', ')}`, 'system');
             } else {
               llmFactory.setPrimary(target);
               setStatusMessage(`Provider: ${target}`);
@@ -438,7 +476,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           );
           break;
         default:
-          sendMessage(`Unknown command: ${command}. Type /help for available commands.`, 'system');
+          const sugg = filterCommands('/' + command).map((c) => '/' + c.name);
+          sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
       }
     },
     [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode]
@@ -465,6 +504,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 
       <Box flexDirection="column" flexGrow={1}>
         <ChatInterface
+          pickerActive={!!picker}
           messages={messages}
           onSendMessage={handleSendMessage}
           onSlashCommand={handleSlashCommand}
@@ -474,6 +514,21 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           trail={mode === 'trail' ? trail : undefined}
         />
       </Box>
+
+      {picker && (
+        <Box flexDirection="column" borderStyle="single" borderColor="cyan" paddingX={1} marginY={1}>
+          <Text bold color="cyan">
+            {picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme'}
+          </Text>
+          {picker.items.map((item, i) => (
+            <Text key={item} color={i === picker.index ? 'green' : 'gray'}>
+              {i === picker.index ? '❯ ' : '  '}{item}
+              {(picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''}
+            </Text>
+          ))}
+          <Text dimColor>↑↓ navigate · Enter select · Esc cancel</Text>
+        </Box>
+      )}
 
       <StatusBar
         status={statusMessage}

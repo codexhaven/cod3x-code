@@ -11,18 +11,29 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useState, useCallback, useEffect } from 'react';
 import { Box, Text, useInput, useApp } from 'ink';
 import { ChatInterface } from '../ui/chat.js';
+import { filterCommands } from '../ui/slash-commands.js';
 import { StatusBar } from '../ui/status-bar.js';
 import { Header } from '../ui/header.js';
 import { useConversation } from '../hooks/use-conversation.js';
 import { useTools } from '../hooks/use-tools.js';
 import { useStreaming } from '../hooks/use-streaming.js';
 import { useTrail } from '../hooks/use-trail.js';
+const THEMES = {
+    codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
+    midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
+    mono: { user: 'white', assistant: 'white', muted: 'dim', codexhaven: '#9ca3af', primary: '#9ca3af' },
+};
+function applyTheme(config, name) {
+    Object.assign(config.ui.colors, THEMES[name]);
+    config._themeName = name;
+}
 export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, }) => {
     const { exit } = useApp();
     const [mode, setMode] = useState('chat');
     const [isThinking, setIsThinking] = useState(false);
     const [statusMessage, setStatusMessage] = useState('Ready');
     const [showBanner, setShowBanner] = useState(true);
+    const [picker, setPicker] = useState(null);
     const { messages, sendMessage, clearMessages, compact } = useConversation({
         config,
         logger,
@@ -60,8 +71,46 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         // event loop alive after Ink unmounts.
         setTimeout(() => process.exit(0), 800).unref();
     }, [exit, llmFactory]);
+    const applyPickerSelection = useCallback(() => {
+        if (!picker)
+            return;
+        const item = picker.items[picker.index];
+        setPicker(null);
+        if (!item)
+            return;
+        if (picker.kind === 'model') {
+            config.ai.model = item;
+            setStatusMessage(`Model: ${item}`);
+            sendMessage(`Model switched to ${item} (this session)`, 'system');
+        }
+        else if (picker.kind === 'provider') {
+            llmFactory.setPrimary(item);
+            setStatusMessage(`Provider: ${item}`);
+            sendMessage(`Provider switched to ${item}`, 'system');
+        }
+        else if (picker.kind === 'theme') {
+            applyTheme(config, item);
+            setStatusMessage(`Theme: ${item}`);
+            sendMessage(`Theme switched to ${item} (this session)`, 'system');
+        }
+    }, [picker, config, llmFactory, sendMessage]);
     // Keyboard shortcuts
     useInput((input, key) => {
+        if (picker) {
+            if (key.upArrow) {
+                setPicker((pk) => (pk ? { ...pk, index: (pk.index - 1 + pk.items.length) % pk.items.length } : pk));
+            }
+            else if (key.downArrow) {
+                setPicker((pk) => (pk ? { ...pk, index: (pk.index + 1) % pk.items.length } : pk));
+            }
+            else if (key.return) {
+                applyPickerSelection();
+            }
+            else if (key.escape) {
+                setPicker(null);
+            }
+            return;
+        }
         if (key.escape) {
             if (isThinking || isStreaming) {
                 setIsThinking(false);
@@ -246,8 +295,12 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 if (!args.length) {
                     await llmFactory.checkAvailability();
                     const prov = llmFactory.get(config.ai.provider);
-                    const models = prov?.models?.length ? prov.models : [config.ai.model];
-                    sendMessage(`Models (${config.ai.provider}):\n${models.map((m) => `  ${m === config.ai.model ? '✓ ' : ''}${m}`).join('\n')}\n\nSwitch with /models <name> (this session only)`, 'system');
+                    const models = (prov?.models?.length ? prov.models : [config.ai.model]).slice(0, 30);
+                    setPicker({
+                        kind: 'model',
+                        items: models,
+                        index: Math.max(0, models.indexOf(config.ai.model)),
+                    });
                 }
                 else {
                     config.ai.model = args.join(' ');
@@ -262,35 +315,30 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 break;
             }
             case 'theme': {
-                const THEMES = {
-                    codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
-                    midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
-                    mono: { user: 'white', assistant: 'white', muted: 'dim', codexhaven: '#9ca3af', primary: '#9ca3af' },
-                };
+                const names = Object.keys(THEMES);
                 const curTheme = config._themeName || 'codexhaven';
                 if (!args.length) {
-                    sendMessage(`Theme: ${curTheme}\nAvailable: ${Object.keys(THEMES).join(', ')}\nSwitch with /theme <name>`, 'system');
+                    setPicker({ kind: 'theme', items: names, index: Math.max(0, names.indexOf(curTheme)) });
                 }
                 else if (THEMES[args[0]]) {
-                    Object.assign(config.ui.colors, THEMES[args[0]]);
-                    config._themeName = args[0];
+                    applyTheme(config, args[0]);
                     setStatusMessage(`Theme: ${args[0]}`);
                     sendMessage(`Theme switched to ${args[0]} (this session)`, 'system');
                 }
                 else {
-                    sendMessage(`Unknown theme: ${args[0]}\nAvailable: ${Object.keys(THEMES).join(', ')}`, 'system');
+                    sendMessage(`Unknown theme: ${args[0]}\nAvailable: ${names.join(', ')}`, 'system');
                 }
                 break;
             }
             case 'provider': {
                 if (!args.length) {
-                    const av = await llmFactory.checkAvailability();
-                    sendMessage(`Providers:\n${av.map((a) => `  ${a.available ? '✓' : '✗'} ${a.type}${a.type === config.ai.provider ? ' (current)' : ''}`).join('\n')}\nSwitch with /provider <name>`, 'system');
+                    const ids = llmFactory.getAll().map((pr) => pr.id);
+                    setPicker({ kind: 'provider', items: ids, index: Math.max(0, ids.indexOf(config.ai.provider)) });
                 }
                 else {
                     const target = args[0];
                     if (!llmFactory.get(target)) {
-                        sendMessage(`Unknown provider: ${target}\nAvailable: ${llmFactory.getAll().map((p) => p.id).join(', ')}`, 'system');
+                        sendMessage(`Unknown provider: ${target}\nAvailable: ${llmFactory.getAll().map((pr) => pr.id).join(', ')}`, 'system');
                     }
                     else {
                         llmFactory.setPrimary(target);
@@ -343,10 +391,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 sendMessage(`Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Start a new session\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x swarm <objective> - Multi-agent swarm\n  cod3x agent <role> <t>  - Run a specific agent\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - MCP mode\n  Ctrl+S   - Swarm mode\n  Ctrl+T   - Trail view\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`, 'system');
                 break;
             default:
-                sendMessage(`Unknown command: ${command}. Type /help for available commands.`, 'system');
+                const sugg = filterCommands('/' + command).map((c) => '/' + c.name);
+                sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
         }
     }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode]);
-    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBanner && (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
+    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBanner && (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), picker.items.map((item, i) => (_jsxs(Text, { color: i === picker.index ? 'green' : 'gray', children: [i === picker.index ? '❯ ' : '  ', item, (picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''] }, item))), _jsx(Text, { dimColor: true, children: "\u2191\u2193 navigate \u00B7 Enter select \u00B7 Esc cancel" })] })), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
 };
 export default Cod3xApp;
 //# sourceMappingURL=app.js.map

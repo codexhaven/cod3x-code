@@ -14,6 +14,7 @@ interface ChatInterfaceProps {
     isStreaming: boolean;
     config: Config;
     trail?: DebugTrail;
+    pickerActive?: boolean;
 }
 export declare const ChatInterface: React.FC<ChatInterfaceProps>;
 export default ChatInterface;
