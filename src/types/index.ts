@@ -29,7 +29,7 @@ export interface PlatformInfo {
 
 // ─── LLM Types ───
 
-export type LLMProviderType = 'opencode-proxy' | 'anthropic' | 'openai' | 'google' | 'openrouter' | 'custom';
+export type LLMProviderType = 'opencode-proxy' | 'anthropic' | 'openai' | 'google' | 'openrouter' | 'custom' | 'opencode-local';
 
 export interface LLMProvider {
   id: LLMProviderType;

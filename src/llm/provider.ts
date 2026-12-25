@@ -22,6 +22,7 @@ import { AnthropicProvider } from './anthropic-provider';
 import { OpenAIProvider } from './openai-provider';
 import { OpenRouterProvider } from './openrouter-provider';
 import { CustomProvider } from './custom-provider';
+import { OpencodeLocalProvider } from './opencode-local-provider';
 
 export class LLMProviderFactory {
   private providers: Map<LLMProviderType, LLMProvider> = new Map();
@@ -89,10 +90,17 @@ export class LLMProviderFactory {
       )
     );
 
-    // Build fallback chain: primary -> fallback -> openrouter -> custom -> opencode-proxy
+    // Local OpenCode binary (no proxy/key needed, incl. free models)
+    this.providers.set(
+      'opencode-local',
+      new OpencodeLocalProvider(undefined, this.logger)
+    );
+
+    // Build fallback chain: primary -> fallback -> opencode-local -> opencode-proxy -> custom
     this.fallbackChain = [
       this.config.ai.provider,
       this.config.ai.fallbackProvider || 'openrouter',
+      'opencode-local',
       'opencode-proxy',
       'custom',
     ].filter((v, i, a) => a.indexOf(v) === i) as LLMProviderType[];

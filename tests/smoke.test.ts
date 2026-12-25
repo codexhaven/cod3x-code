@@ -3,6 +3,7 @@ import { definition as countTokensTool } from '../src/tools/code/count-tokens';
 import { PlatformDetector } from '../src/platform/detector';
 import { defaultConfig } from '../src/config/defaults';
 import { CustomProvider } from '../src/llm/custom-provider';
+import { OpencodeLocalProvider } from '../src/llm/opencode-local-provider';
 
 describe('count_tokens tool', () => {
   it('counts characters, words, lines and approx tokens for inline text', async () => {
@@ -81,5 +82,22 @@ describe('CustomProvider', () => {
     expect(p.countTokens('12345678')).toBe(2);
     expect(p.countTokens('')).toBe(0);
     expect(p.countTokens('a')).toBe(1);
+  });
+});
+
+describe('OpencodeLocalProvider', () => {
+  it('maps bare and -free model names to opencode/<model>', () => {
+    const p = new OpencodeLocalProvider('opencode', undefined as any);
+    expect(p.modelFor('opencode/big-pickle')).toBe('opencode/big-pickle');
+    expect(p.modelFor('deepseek-v4.1-flash-free')).toBe('opencode/deepseek-v4.1-flash-free');
+    expect(p.modelFor('big-pickle')).toBe('opencode/big-pickle');
+    expect(p.modelFor('claude-sonnet-4')).toBe('opencode/muse-ember-1.1-free');
+    expect(p.modelFor(undefined)).toBe('opencode/muse-ember-1.1-free');
+  });
+
+  it('reports unavailable when the binary is missing', async () => {
+    const p = new OpencodeLocalProvider('/nonexistent/opencode-x', undefined as any);
+    expect(await p.isAvailable()).toBe(false);
+    expect(p.countTokens('12345678')).toBe(2);
   });
 });

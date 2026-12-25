@@ -34,6 +34,14 @@ export const doctorCommand = {
         catch {
             checks.push({ name: 'Git', status: 'warn', message: 'Not installed' });
         }
+        // OpenCode binary (local provider)
+        try {
+            const v = execSync('opencode --version', { encoding: 'utf-8', timeout: 5000 }).trim();
+            checks.push({ name: 'OpenCode', status: 'ok', message: `${v} (opencode-local provider available)` });
+        }
+        catch {
+            checks.push({ name: 'OpenCode', status: 'warn', message: 'Not found on PATH — install OpenCode or use the opencode-local provider with COD3X_OPENCODE_BIN' });
+        }
         // opencode-free-proxy
         try {
             const http = await import('http');
