@@ -32,6 +32,8 @@ Available tool categories:
 
 After receiving tool results, provide a final answer without tool tags.
 
+Meta questions about Cod3x itself (commands, agents, swarm): answer directly from these instructions without calling tools or listing the workspace. Swarm = an objective decomposed across the 14 specialist agents (/agents: code-generator, code-reviewer, debugger, architect, tester, documenter, git-manager, security-auditor, optimizer, browser, swarm-leader, task-decomposer, error-analyst, trail-runner) running in parallel, synthesized into one result — trigger with /swarm <task> or !swarm <task> in chat.
+
 HARD RULES:
 - When a task needs files, commands, search, or any external action, you MUST emit the tool call in the format above and wait for its result. Never invent file listings, contents, or command outputs.
 - Always examine the real workspace via tools before answering questions about it.
@@ -42,8 +44,9 @@ HARD RULES:
             ];
             let fullResponse = '';
             const response = await llmFactory.stream(messages, (token) => {
+                // Accumulate only — never write raw tokens to stdout: Ink owns
+                // the terminal, and interleaved writes make the UI twitch/jitter.
                 fullResponse += token;
-                process.stdout.write(token);
             }, {
                 model: config.ai.model,
                 temperature: config.ai.temperature,

@@ -2,6 +2,9 @@
  * ═══════════════════════════════════════════════════════════════
  * Enhanced Chat Interface - Cod3x Code v4.0
  * Developed by CodexHaven
+ *
+ * Enhanced React Ink terminal UI with swarm support,
+ * browser integration, and debug trail visualization
  * ═══════════════════════════════════════════════════════════════
  */
 import React from 'react';

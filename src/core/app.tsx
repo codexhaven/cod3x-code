@@ -529,8 +529,12 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           );
           break;
         default:
-          const sugg = filterCommands('/' + command).map((c) => '/' + c.name);
-          sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
+          if (!command) {
+            sendMessage('Type a command name after / — press Tab or ↑↓ to pick from the list, or /help.', 'system');
+          } else {
+            const sugg = filterCommands('/' + command).slice(0, 3).map((c) => '/' + c.name);
+            sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
+          }
       }
     },
     [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode]
