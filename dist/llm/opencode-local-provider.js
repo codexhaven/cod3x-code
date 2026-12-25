@@ -1,0 +1,105 @@
+/**
+ * ═══════════════════════════════════════════════════════════════
+ * OpenCode Local Provider - Cod3x Code v4.0
+ * Developed by CodexHaven
+ *
+ * Uses a locally installed OpenCode CLI (`opencode run`) as the LLM
+ * backend — no proxy server and no API key needed, including
+ * OpenCode's free-tier models (e.g. opencode/muse-ember-1.1-free)
+ * which are restricted to the OpenCode client.
+ *
+ * Notes/limitations:
+ * - The prompt is passed as a CLI argument, so very large contexts
+ *   may hit OS ARG_MAX limits.
+ * - `opencode run` is itself an agent: it may use its own tools while
+ *   answering. This provider returns its text output, which makes it
+ *   best suited to chat/Q&A style prompts from Cod3x.
+ * - Binary override: COD3X_OPENCODE_BIN; default model override:
+ *   COD3X_OPENCODE_MODEL.
+ * ═══════════════════════════════════════════════════════════════
+ */
+import { execFile } from 'child_process';
+const DEFAULT_MODEL = 'opencode/muse-ember-1.1-free';
+export class OpencodeLocalProvider {
+    id = 'opencode-local';
+    name = 'OpenCode (local binary)';
+    models = [
+        'opencode/muse-ember-1.1-free',
+        'opencode/deepseek-v4.1-flash-free',
+        'opencode/big-pickle',
+        'opencode/mimo-v2.6-flash-free',
+        'opencode/iceman-free',
+        'opencode/hy4-flash-free',
+        DEFAULT_MODEL,
+    ];
+    bin;
+    logger;
+    constructor(bin, logger) {
+        this.bin = bin || process.env.COD3X_OPENCODE_BIN || 'opencode';
+        this.logger = logger || console;
+    }
+    /** Map a requested model name to a full `opencode/<model>` id. */
+    modelFor(model) {
+        const fallback = process.env.COD3X_OPENCODE_MODEL || DEFAULT_MODEL;
+        if (!model)
+            return fallback;
+        if (model.startsWith('opencode/'))
+            return model;
+        if (model.endsWith('-free') || model === 'big-pickle')
+            return `opencode/${model}`;
+        return fallback;
+    }
+    async isAvailable() {
+        return new Promise((resolve) => {
+            execFile(this.bin, ['--version'], { timeout: 5000 }, (err) => resolve(!err));
+        });
+    }
+    flatten(messages) {
+        const transcript = messages
+            .map((m) => `[${m.role}]\n${m.content}`)
+            .join('\n\n');
+        return `${transcript}\n\n[assistant]\nRespond to the last user message.`;
+    }
+    async chat(messages, options) {
+        const model = this.modelFor(options?.model);
+        const prompt = this.flatten(messages);
+        return new Promise((resolve, reject) => {
+            execFile(this.bin, ['run', '--format', 'json', '-m', model, prompt], { timeout: 300000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+                const texts = [];
+                for (const line of stdout.split('\n')) {
+                    const trimmed = line.trim();
+                    if (!trimmed.startsWith('{'))
+                        continue;
+                    try {
+                        const evt = JSON.parse(trimmed);
+                        if (evt?.type === 'text' && evt?.part?.type === 'text' && evt.part.text) {
+                            texts.push(evt.part.text);
+                        }
+                    }
+                    catch {
+                        // ignore non-JSON lines (banners/warnings on stdout)
+                    }
+                }
+                if (texts.length > 0) {
+                    resolve(texts.join(''));
+                }
+                else if (err) {
+                    reject(new Error(`opencode run failed (${model}): ${err.message}`));
+                }
+                else {
+                    reject(new Error('opencode run returned no text output'));
+                }
+            });
+        });
+    }
+    async stream(messages, onToken, options) {
+        const full = await this.chat(messages, options);
+        onToken(full);
+        return full;
+    }
+    countTokens(text) {
+        return Math.ceil(text.length / 4);
+    }
+}
+export default OpencodeLocalProvider;
+//# sourceMappingURL=opencode-local-provider.js.map
