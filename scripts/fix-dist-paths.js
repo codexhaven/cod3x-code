@@ -61,6 +61,12 @@ async function fixFile(filePath) {
     "from '$1.js'"
   );
 
+  // Dynamic imports: import('./foo') -> import('./foo.js')
+  content = content.replace(
+    /import\s*\(\s*['"](\.[^'"]+?)(?<!\.js)(?<!\.ts)['"]/g,
+    "import('$1.js'"
+  );
+
   content = content.replace(
     /from\s+['"](@[^'"]+)['"]|import\s+['"](@[^'"]+)['"]/g,
     (match, fromPath, importPath) => {
@@ -73,6 +79,20 @@ async function fixFile(filePath) {
             ? `from '${relativePath}'`
             : `import '${relativePath}'`;
           return resolved;
+        }
+      }
+      return match;
+    }
+  );
+
+  // Dynamic alias imports: import('@commands/doctor') -> import('./commands/doctor.js')
+  content = content.replace(
+    /import\s*\(\s*['"](@[^'"]+)['"]\s*\)/g,
+    (match, alias) => {
+      for (const [key, val] of Object.entries(PATH_MAP)) {
+        if (alias.startsWith(key)) {
+          const relativePath = prefix + val.replace(/^\.\//, '') + alias.slice(key.length);
+          return `import('${relativePath.endsWith('.js') ? relativePath : relativePath + '.js'}')`;
         }
       }
       return match;

@@ -54,6 +54,16 @@ for (const file of walk(DIST)) {
             return start + p + '.js' + end;
         }
     );
+    // Fix dynamic imports: import('./foo') -> import('./foo.js')
+    // (main.tsx lazy-loads commands via dynamic alias imports; Node ESM
+    // requires the .js extension there too)
+    content = content.replace(
+        /(import\s*\(\s*['"])(\.[^'"]+?)(['"])/g,
+        (match, start, p, end) => {
+            if (p.endsWith('.js')) return match;
+            return start + p + '.js' + end;
+        }
+    );
 
     if (content !== fs.readFileSync(file, 'utf8')) {
         fs.writeFileSync(file, content);

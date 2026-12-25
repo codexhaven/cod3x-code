@@ -171,7 +171,7 @@ program
             config.ai.model = options.model;
         if (options.provider)
             config.ai.provider = options.provider;
-        const { NonInteractiveRunner } = await import('./core/non-interactive');
+        const { NonInteractiveRunner } = await import('./core/non-interactive.js');
         const runner = new NonInteractiveRunner(config);
         const result = await runner.execute(prompt);
         if (options.json) {
@@ -211,7 +211,7 @@ program
     .command('doctor')
     .description('Run diagnostics and check system')
     .action(async () => {
-    const { doctorCommand } = await import('./commands/doctor');
+    const { doctorCommand } = await import('./commands/doctor.js');
     await doctorCommand.execute();
 });
 // ═══ Swarm Command ═══
@@ -225,10 +225,10 @@ program
     try {
         const configLoader = new ConfigLoader();
         const config = await configLoader.load();
-        const { Logger } = await import('./utils/logger');
-        const { ToolRegistry } = await import('./core/tool-registry');
-        const { LLMProviderFactory } = await import('./llm/provider');
-        const { AgentOrchestrator } = await import('./agents/orchestrator');
+        const { Logger } = await import('./utils/logger.js');
+        const { ToolRegistry } = await import('./core/tool-registry.js');
+        const { LLMProviderFactory } = await import('./llm/provider.js');
+        const { AgentOrchestrator } = await import('./agents/orchestrator.js');
         const logger = new Logger(config.logging);
         const toolRegistry = new ToolRegistry();
         const llmFactory = new LLMProviderFactory(config, logger);
@@ -264,10 +264,10 @@ program
     try {
         const configLoader = new ConfigLoader();
         const config = await configLoader.load();
-        const { Logger } = await import('./utils/logger');
-        const { ToolRegistry } = await import('./core/tool-registry');
-        const { LLMProviderFactory } = await import('./llm/provider');
-        const { AgentOrchestrator } = await import('./agents/orchestrator');
+        const { Logger } = await import('./utils/logger.js');
+        const { ToolRegistry } = await import('./core/tool-registry.js');
+        const { LLMProviderFactory } = await import('./llm/provider.js');
+        const { AgentOrchestrator } = await import('./agents/orchestrator.js');
         const logger = new Logger(config.logging);
         const toolRegistry = new ToolRegistry();
         const llmFactory = new LLMProviderFactory(config, logger);
@@ -292,7 +292,7 @@ program
     .action(async (name, params) => {
     const configLoader = new ConfigLoader();
     const config = await configLoader.load();
-    const { ToolRegistry } = await import('./core/tool-registry');
+    const { ToolRegistry } = await import('./core/tool-registry.js');
     const registry = new ToolRegistry();
     await registry.loadDefaults();
     const result = await registry.execute(name, params ? JSON.parse(params) : {});
@@ -303,11 +303,11 @@ program
     .command('mcp')
     .description('MCP server management')
     .addCommand(new Command('list').description('List MCP servers').action(async () => {
-    const { MCPManager } = await import('./mcp/manager');
+    const { MCPManager } = await import('./mcp/manager.js');
     await new MCPManager().listServers();
 }))
     .addCommand(new Command('add').description('Add MCP server').argument('<name>').argument('<url>').action(async (name, url) => {
-    const { MCPManager } = await import('./mcp/manager');
+    const { MCPManager } = await import('./mcp/manager.js');
     await new MCPManager().addServer(name, url);
 }));
 // ═══ Resume Session Command ═══
