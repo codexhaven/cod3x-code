@@ -131,7 +131,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [activityText, setActivityText] = useState('');
   const [activityDetails, setActivityDetails] = useState<string[]>([]);
   const [activityExpanded, setActivityExpanded] = useState(false);
-  const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme'; items: string[]; index: number } | null>(null);
+  const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme' | 'settings'; items: string[]; index: number } | null>(null);
   const [providerForm, setProviderForm] = useState<null | { step: number; name: string; baseURL: string; apiKey: string; model: string }>(null);
   // Rows occupied outside ChatInterface (1-row tab bar + status bar +
   // optional picker/form boxes). ChatInterface subtracts this from the
@@ -313,12 +313,73 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     }).catch(() => { /* keep whatever setPrimary adopted */ });
   }, [config, llmFactory, persistAiSelection]);
 
+  const openModelPicker = useCallback(async () => {
+    await llmFactory.checkAvailability();
+    const prov = llmFactory.get(config.ai.provider);
+    const fetched = prov?.models?.length ? prov.models : [];
+    // Provider supersedes model: drop a persisted model that isn't
+    // in the current provider's list instead of listing it first.
+    if (fetched.length && !fetched.includes(config.ai.model)) config.ai.model = fetched[0];
+    const allModels = fetched.length ? fetched : [config.ai.model];
+    const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].filter(Boolean).slice(0, 30);
+    if (!models.length) {
+      sendMessage(`No models available from provider ${config.ai.provider}. Set one with /model <name>.`, 'system');
+    } else {
+      setPicker({ kind: 'model', items: models, index: 0 });
+    }
+  }, [config, llmFactory, sendMessage]);
+
+  const openProviderPicker = useCallback(() => {
+    const ids = [...llmFactory.getAll().map((pr) => pr.id), '__add__'];
+    setPicker({ kind: 'provider', items: ids, index: Math.max(0, ids.indexOf(config.ai.provider)) });
+  }, [config, llmFactory]);
+
   const applyPickerSelection = useCallback(() => {
     if (!picker) return;
     const item = picker.items[picker.index];
     setPicker(null);
     if (!item) return;
-    if (picker.kind === 'model') {
+    if (picker.kind === 'settings') {
+      const idx = picker.index;
+      if (idx === 0) {
+        void openModelPicker();
+      } else if (idx === 1) {
+        openProviderPicker();
+      } else if (idx === 2) {
+        const names = Object.keys(THEMES);
+        const curTheme = (config as any)._themeName || 'codexhaven';
+        setPicker({ kind: 'theme', items: names, index: Math.max(0, names.indexOf(curTheme)) });
+      } else if (idx === 3) {
+        // Temperature cycles through presets (precise values: /settings temperature <n>)
+        const presets = [0, 0.3, 0.7, 1, 1.5];
+        const next = presets.find((v) => v > config.ai.temperature + 0.001) ?? presets[0];
+        config.ai.temperature = next;
+        setStatusMessage(`Temperature: ${next}`);
+        sendMessage(`Temperature: ${next} (this session)`, 'system');
+      } else if (idx === 4) {
+        config.browser.enabled = !config.browser.enabled;
+        (config.features as any).browser = config.browser.enabled;
+        setStatusMessage(`Browser: ${config.browser.enabled ? 'on' : 'off'}`);
+        sendMessage(`Browser tools ${config.browser.enabled ? 'enabled' : 'disabled'} (this session)`, 'system');
+      } else if (idx === 5) {
+        config.debug.trailEnabled = !config.debug.trailEnabled;
+        if (!config.debug.trailEnabled) setMode('chat');
+        setStatusMessage(`Trail: ${config.debug.trailEnabled ? 'on' : 'off'}`);
+        sendMessage(`Debug trail ${config.debug.trailEnabled ? 'enabled' : 'disabled'} (this session)`, 'system');
+      } else if (idx === 6) {
+        void (async () => {
+          const { doctorCommand } = await import('@commands/doctor');
+          await doctorCommand.execute();
+          sendMessage('Diagnostics printed above (doctor).', 'system');
+        })();
+      } else if (idx === 7) {
+        sendMessage(
+          `Cod3x Status:\n  Project: ${config.name}\n  Model: ${config.ai.model}\n  Provider: ${config.ai.provider}\n  Platform: ${platform.type}\n  Tools: ${toolRegistry.list().length}\n  Agents: ${agentOrchestrator.getAgents().length}\n  Swarm: ${config.swarm.enabled ? 'on' : 'off'}\n  Browser: ${config.browser.enabled ? 'on' : 'off'}\n  Trail: ${config.debug.trailEnabled ? 'on' : 'off'}`,
+          'system'
+        );
+      }
+      return;
+    } else if (picker.kind === 'model') {
       config.ai.model = item;
       persistAiSelection();
       setStatusMessage(`Model: ${item}`);
@@ -339,7 +400,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       setStatusMessage(`Theme: ${item}`);
       sendMessage(`Theme switched to ${item} (this session)`, 'system');
     }
-  }, [picker, config, llmFactory, sendMessage, adoptProviderModels, persistAiSelection]);
+  }, [picker, config, llmFactory, sendMessage, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker, platform, toolRegistry, agentOrchestrator]);
 
   // Keyboard shortcuts
   useInput((input, key) => {
@@ -681,19 +742,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         case 'model':
         case 'models': {
           if (!args.length) {
-            await llmFactory.checkAvailability();
-            const prov = llmFactory.get(config.ai.provider);
-            const fetched = prov?.models?.length ? prov.models : [];
-            // Provider supersedes model: drop a persisted model that isn't
-            // in the current provider's list instead of listing it first.
-            if (fetched.length && !fetched.includes(config.ai.model)) config.ai.model = fetched[0];
-            const allModels = fetched.length ? fetched : [config.ai.model];
-            const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].filter(Boolean).slice(0, 30);
-            if (!models.length) {
-              sendMessage(`No models available from provider ${config.ai.provider}. Set one with /model <name>.`, 'system');
-            } else {
-              setPicker({ kind: 'model', items: models, index: 0 });
-            }
+            await openModelPicker();
           } else {
             config.ai.model = args.join(' ');
             persistAiSelection();
@@ -732,8 +781,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         case 'provider':
         case 'providers': {
           if (!args.length) {
-            const ids = [...llmFactory.getAll().map((pr) => pr.id), '__add__'];
-            setPicker({ kind: 'provider', items: ids, index: Math.max(0, ids.indexOf(config.ai.provider)) });
+            openProviderPicker();
           } else {
             const target = args[0] as any;
             if (!llmFactory.get(target)) {
@@ -774,6 +822,101 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             'system'
           );
           break;
+        case 'settings':
+        case 'setting': {
+          // Settings hub: /settings [model|provider|theme|doctor|status|temperature]
+          const section = (args[0] || '').toLowerCase();
+          if (section === 'model' || section === 'models') {
+            if (args.length > 1) {
+              config.ai.model = args.slice(1).join(' ');
+              persistAiSelection();
+              setStatusMessage(`Model: ${config.ai.model}`);
+              sendMessage(`Model switched to ${config.ai.model} (this session)`, 'system');
+            } else {
+              await openModelPicker();
+            }
+            break;
+          }
+          if (section === 'provider' || section === 'providers') {
+            if (args.length > 1) {
+              const target = args[1] as any;
+              if (!llmFactory.get(target)) {
+                sendMessage(`Unknown provider: ${target}\nAvailable: ${llmFactory.getAll().map((pr) => pr.id).join(', ')}`, 'system');
+              } else {
+                llmFactory.setPrimary(target);
+                persistAiSelection();
+                setStatusMessage(`Provider: ${target}`);
+                sendMessage(`Provider switched to ${target}`, 'system');
+                adoptProviderModels(target);
+              }
+            } else {
+              openProviderPicker();
+            }
+            break;
+          }
+          if (section === 'theme') {
+            const names = Object.keys(THEMES);
+            if (args.length > 1 && THEMES[args[1]]) {
+              applyTheme(config, args[1]);
+              setStatusMessage(`Theme: ${args[1]}`);
+              sendMessage(`Theme switched to ${args[1]} (this session)`, 'system');
+            } else if (args.length > 1) {
+              sendMessage(`Unknown theme: ${args[1]}\nAvailable: ${names.join(', ')}`, 'system');
+            } else {
+              const curTheme = (config as any)._themeName || 'codexhaven';
+              setPicker({ kind: 'theme', items: names, index: Math.max(0, names.indexOf(curTheme)) });
+            }
+            break;
+          }
+          if (section === 'temperature' || section === 'temp') {
+            const t = Number(args[1]);
+            if (args.length > 1 && Number.isFinite(t)) {
+              config.ai.temperature = t;
+              setStatusMessage(`Temperature: ${t}`);
+              sendMessage(`Temperature set to ${t} (this session)`, 'system');
+            } else {
+              sendMessage(`Temperature: ${config.ai.temperature} — set with /settings temperature <0..2>`, 'system');
+            }
+            break;
+          }
+          if (section === 'doctor') {
+            const { doctorCommand } = await import('@commands/doctor');
+            await doctorCommand.execute();
+            sendMessage('Diagnostics printed above (doctor).', 'system');
+            break;
+          }
+          if (section === 'status') {
+            sendMessage(
+              `Cod3x Status:\n  Project: ${config.name}\n  Model: ${config.ai.model}\n  Provider: ${config.ai.provider}\n  Platform: ${platform.type}\n  Tools: ${toolRegistry.list().length}\n  Agents: ${agentOrchestrator.getAgents().length}\n  Browser: ${config.browser.enabled ? 'on' : 'off'}\n  Trail: ${config.debug.trailEnabled ? 'on' : 'off'}`,
+              'system'
+            );
+            break;
+          }
+          if (section) {
+            sendMessage(`Unknown settings section: ${args[0]}\nSections: model, provider, theme, temperature, doctor, status — or /settings with no args for the hub.`, 'system');
+            break;
+          }
+          const sandboxLine = process.env.COD3X_SANDBOX_ROOT ? process.env.COD3X_SANDBOX_ROOT : 'NOT configured';
+          sendMessage(
+            `Settings:\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}\n  Theme: ${(config as any)._themeName || 'codexhaven'}\n  Temperature: ${config.ai.temperature}\n  Sandbox: ${sandboxLine}\n  Browser: ${config.browser.enabled ? 'on' : 'off'} · Trail: ${config.debug.trailEnabled ? 'on' : 'off'}\n  Tools: ${toolRegistry.list().length} · Agents: ${agentOrchestrator.getAgents().length}\n  Sessions: ${snapshotSessions().map((x) => x.label).join(', ')}`,
+            'system'
+          );
+          setPicker({
+            kind: 'settings',
+            items: [
+              `Model: ${config.ai.model || '(provider default)'}`,
+              `Provider: ${config.ai.provider}`,
+              `Theme: ${(config as any)._themeName || 'codexhaven'}`,
+              `Temperature: ${config.ai.temperature} (Enter cycles 0/.3/.7/1/1.5)`,
+              `Browser tools: ${config.browser.enabled ? 'on' : 'off'} (Enter toggles)`,
+              `Debug trail: ${config.debug.trailEnabled ? 'on' : 'off'} (Enter toggles)`,
+              'Diagnostics (doctor)',
+              'Status',
+            ],
+            index: 0,
+          });
+          break;
+        }
         case 'status':
           sendMessage(
             `Cod3x Status:\n  Project: ${config.name}\n  Model: ${config.ai.model}\n  Provider: ${config.ai.provider}\n  Platform: ${platform.type}\n  Tools: ${toolRegistry.list().length}\n  Agents: ${agentOrchestrator.getAgents().length}\n  Swarm: ${config.swarm.enabled ? 'on' : 'off'}\n  Browser: ${config.browser.enabled ? 'on' : 'off'}\n  Trail: ${config.debug.trailEnabled ? 'on' : 'off'}`,
@@ -785,7 +928,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         case 'help':
           sendMessage(
-            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (max 3)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..3  - Switch session tabs (each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file`,
+            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (max 3)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /settings       - Settings hub (model/provider/theme/temperature/doctor/status)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..3  - Switch session tabs (each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file`,
             'system'
           );
           break;
@@ -818,7 +961,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
       }
     },
-    [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection]
+    [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker]
   );
 
   return (
@@ -854,7 +997,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       {picker && (
         <Box flexDirection="column" borderStyle="single" borderColor="cyan" paddingX={1} marginY={1}>
           <Text bold color="cyan">
-            {picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme'}
+            {picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme'}
           </Text>
           {(() => {
             const winSize = pickerWin;

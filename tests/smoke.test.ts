@@ -366,3 +366,10 @@ describe('session tab naming from first prompt', () => {
     expect(long.endsWith('…')).toBe(true);
   });
 });
+
+describe('settings hub entry', () => {
+  it('discovers /setting and /settings in the palette', () => {
+    expect(filterCommands('/setting').map((c) => c.name)).toContain('settings');
+    expect(filterCommands('/sett').map((c) => c.name)).toContain('settings');
+  });
+});

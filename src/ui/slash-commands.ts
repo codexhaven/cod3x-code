@@ -16,6 +16,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'provider', description: 'Show or switch provider', args: '[name]', aliases: ['providers'] },
   { name: 'sessions', description: 'List session tabs (max 3)' },
   { name: 'theme', description: 'Show or switch theme', args: '[name]' },
+  { name: 'settings', description: 'Settings hub (model/provider/theme/...)', args: '[section]', aliases: ['setting'] },
   { name: 'status', description: 'Show status' },
   { name: 'tools', description: 'List all tools' },
   { name: 'agents', description: 'List all agents' },
