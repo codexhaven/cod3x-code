@@ -24,7 +24,7 @@ import {
 import { ChatInterface, inputRowsForHeight } from '@ui/chat';
 import { filterCommands, SLASH_COMMANDS } from '@ui/slash-commands';
 import { StatusBar } from '@ui/status-bar';
-import { Header, headerRowCount } from '@ui/header';
+import { Tabs, APP_TABS } from '@ui/tabs';
 import { fitText } from '@ui/header-utils';
 import { useConversation } from '@hooks/use-conversation';
 import { useTools } from '@hooks/use-tools';
@@ -85,30 +85,25 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [mode, setMode] = useState<'chat' | 'agent' | 'swarm' | 'mcp' | 'settings' | 'trail'>('chat');
   const [isThinking, setIsThinking] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Ready');
-  const [showBanner, setShowBanner] = useState(true);
   const [streamingText, setStreamingText] = useState('');
   const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme'; items: string[]; index: number } | null>(null);
   const [providerForm, setProviderForm] = useState<null | { step: number; name: string; baseURL: string; apiKey: string; model: string }>(null);
-  // Rows occupied outside ChatInterface (header + banner slot + status bar
-  // + optional picker/form boxes). ChatInterface subtracts this from the
+  // Rows occupied outside ChatInterface (1-row tab bar + status bar +
+  // optional picker/form boxes). ChatInterface subtracts this from the
   // terminal height to budget message lines, so the whole frame never
   // exceeds the terminal height and Ink doesn't scroll/shake on redraw.
-  // The banner slot (3 rows, kept reserved after the greeting fades so
-  // the frame doesn't jump) collapses while a picker/form is open, giving
-  // the selector those rows instead of pushing it off-screen.
-  const showBannerSlot = !picker && !providerForm;
-  const BANNER_ROWS = showBannerSlot && showBanner ? 3 : 0;
+  const TAB_ROWS = 1;
   const STATUS_ROWS = 3;
   const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
-  // Picker window shrinks on short terminals so header+picker+composer
-  // never exceed the screen height (previously the header scrolled off).
+  // Picker window shrinks on short terminals so tabs+picker+composer
+  // never exceed the screen height.
   const pickerWin = Math.max(
     1,
-    Math.min(10, termHeight - headerRowCount(termWidth) - BANNER_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2),
+    Math.min(10, termHeight - TAB_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2),
   );
   const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
   const formRows = providerForm ? 7 : 0;
-  const chromeRows = headerRowCount(termWidth) + BANNER_ROWS + STATUS_ROWS + pickerRows + formRows;
+  const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows;
 
   const { messages, sendMessage, clearMessages, compact } = useConversation({
     config,
@@ -143,11 +138,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     logger,
   });
 
-  // Banner stays until the first message, then its rows are reclaimed
-  // for the message area (no permanent 3-row tax, no mid-reading jump).
-  useEffect(() => {
-    if (messages.length > 0) setShowBanner(false);
-  }, [messages.length]);
+  // (Greeting banner removed: the tab bar + status bar carry the chrome.)
 
   const handleExit = useCallback(() => {
     try { llmFactory.cancelAll(); } catch { /* ignore */ }
@@ -228,6 +219,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         setIsThinking(false);
         setStatusMessage('Cancelled');
       }
+    }
+
+    // Alt+1..4 jumps straight to a tab (Chat/Swarm/Trail/MCP)
+    if (key.meta && ['1', '2', '3', '4'].includes(input)) {
+      const tab = APP_TABS[Number(input) - 1];
+      if (tab) setMode(tab.id);
+      return;
     }
 
     if (key.ctrl && input === 'c') {
@@ -439,11 +437,17 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               
               const result = await executeTool(toolName, toolParams);
               
-              currentPrompt = response + '\n<tool_result>' + (result.output || result.error || '').substring(0, 4000) + '</tool_result>\nContinue or give final answer.';
+              // Combine stdout+stderr: `output || error` hid the actual
+              // failure reason from both the model and the user.
+              const outText = String(result.output || '');
+              const errText = result.error ? String(result.error) : '';
+              const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
+                .filter(Boolean).join('\n') || 'Done';
+              currentPrompt = response + '\n<tool_result>' + combined.substring(0, 4000) + '</tool_result>\nContinue or give final answer.';
 
               // Show each executed step in chat (like OpenCode), not only
               // in the trail view, so the cooking is visible as it happens.
-              const toolOut = String(result.output || result.error || 'Done').replace(/\s+/g, ' ').trim();
+              const toolOut = combined.replace(/\s+/g, ' ').trim();
               sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ${result.success ? 'OK' : 'ERROR'}: ${toolOut.slice(0, 220)}`, 'tool');
 
               addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
@@ -660,22 +664,12 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 
   return (
     <Box flexDirection="column" height="100%">
-      <Header
-        projectName={config.name}
+      <Tabs
+        active={mode}
         model={config.ai.model}
-        provider={config.ai.provider}
-        platform={platform.type}
-        version="4.0.0"
-        mode={mode}
+        provider={config.ai.provider as string}
+        width={termWidth}
       />
-
-      {showBannerSlot && showBanner && (
-        <Box justifyContent="center" paddingY={1}>
-          <Text color="green">
-            Cod3x Code v4.0 by CodexHaven — Type /help for commands
-          </Text>
-        </Box>
-      )}
 
       <Box flexDirection="column" flexGrow={1}>
         <ChatInterface

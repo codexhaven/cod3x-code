@@ -5,7 +5,18 @@
  */
 
 import { spawn } from 'child_process';
+import fs from 'fs';
 import { ToolDefinition, ToolResult, ToolContext } from '@codex-types/index';
+
+/** First existing shell from the usual locations (Termux/Android differs). */
+function resolveShell(): string {
+  const prefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
+  const candidates = [process.env.SHELL, `${prefix}/bin/bash`, `${prefix}/bin/sh`, '/system/bin/sh', '/bin/sh'];
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+  return 'sh';
+}
 
 export const definition: ToolDefinition = {
   name: 'spawn',
@@ -22,8 +33,14 @@ export const definition: ToolDefinition = {
   handler: async (params, context): Promise<ToolResult> => {
     const command = params.command as string;
     const args = (params.args as string[]) || [];
-    const cwd = (params.cwd as string) || context.cwd;
-    const timeout = (params.timeout as number) || 60000;
+    // Missing cwd (e.g. the dir the model is about to create/clone into)
+    // surfaces as a cryptic `spawn <shell> ENOENT`; fall back to the
+    // workspace cwd instead of failing the call.
+    let cwd = (params.cwd as string) || context.cwd;
+    if (!fs.existsSync(cwd)) cwd = context.cwd;
+    let timeout = (params.timeout as number) ?? 120000;
+    if (timeout > 0 && timeout < 1000) timeout *= 1000;
+    timeout = Math.max(timeout, 5000);
     const env = params.env as Record<string, string> | undefined;
 
     for (const blocked of context.config.permissions.blockedCommands) {
@@ -32,11 +49,36 @@ export const definition: ToolDefinition = {
       }
     }
 
+    // Models often put the full command line in `command` AND repeat the
+    // tail in `args`. With shell:true Node just concatenates them
+    // (duplicating args). Normalise: a multi-word command runs as one
+    // shell line (args appended only if not already present); a bare
+    // command with args runs directly (no shell) so errors name it.
+    const trimmed = command.trim();
+    const isMultiWord = /\s/.test(trimmed);
+    let spawnCmd: string;
+    let spawnArgs: string[];
+    let shell: string | boolean;
+    if (isMultiWord) {
+      const extra = args.filter((a) => !trimmed.includes(a));
+      spawnCmd = extra.length ? `${trimmed} ${extra.join(' ')}` : trimmed;
+      spawnArgs = [];
+      shell = resolveShell();
+    } else if (args.length) {
+      spawnCmd = trimmed;
+      spawnArgs = args;
+      shell = false;
+    } else {
+      spawnCmd = trimmed;
+      spawnArgs = [];
+      shell = resolveShell();
+    }
+
     return new Promise((resolve) => {
-      const proc = spawn(command, args, {
+      const proc = spawn(spawnCmd, spawnArgs, {
         cwd,
         env: env ? { ...process.env, ...env } : process.env,
-        shell: true,
+        shell,
       });
 
       let stdout = '';

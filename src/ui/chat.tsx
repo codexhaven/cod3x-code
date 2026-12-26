@@ -269,7 +269,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   const composerRows = INPUT_ROWS + 2 + 1; // box borders + hint line
   // Live streaming bubble: cap its display to the tail so a long answer
   // can never push the frame past the terminal height mid-stream.
-  const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 11) - composerRows - 6);
+  const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 4) - composerRows - 6);
   const streamDisplayText = streamingText
     ? tailWrappedLines(streamingText, Math.max(10, termWidth - 4), streamCapLines)
     : '';
@@ -281,7 +281,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // composer; otherwise opening the palette overflows small terminals
   // and the header scrolls off (shake). paletteItems additionally bounds
   // the rendered slice.
-  const availForPanels = Math.max(0, termHeight - (chromeRows ?? 11) - composerRows - thinkingRows - 2);
+  const availForPanels = Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - thinkingRows - 2);
   const paletteItems = paletteOpen ? Math.max(1, Math.min(8, suggestions.length, availForPanels - 4)) : 0;
   const paletteRows = paletteOpen ? paletteItems + 4 : 0;
   const trailItems = trail?.steps?.length
@@ -293,7 +293,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     : 0;
   const messageBudget = Math.max(
     1,
-    termHeight - (chromeRows ?? 11) - composerRows - paletteRows - trailRows - thinkingRows - 2, // hidden-line + small safety margin
+    termHeight - (chromeRows ?? 4) - composerRows - paletteRows - trailRows - thinkingRows - 2, // hidden-line + small safety margin
   );
   const messageLineCost = (m: ChatMessage): number => {
     const w = Math.max(10, termWidth - 4);
@@ -589,6 +589,21 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       if (escTimerRef.current) { clearTimeout(escTimerRef.current); escTimerRef.current = null; }
     };
   }, [stdin]);
+
+  // Terminal resize (phone keyboard open/close changes rows constantly):
+  // Ink only redraws changed lines against the OLD frame height, leaving
+  // stray fragments of the previous frame on screen. Clear the screen
+  // and force a re-render so the new frame is drawn from a clean slate.
+  const [, setResizeTick] = useState(0);
+  useEffect(() => {
+    if (!stdout) return;
+    const onResize = () => {
+      try { stdout.write('\x1b[2J\x1b[H'); } catch { /* ignore */ }
+      setResizeTick((t) => t + 1);
+    };
+    stdout.on('resize', onResize);
+    return () => { stdout.off?.('resize', onResize); };
+  }, [stdout]);
 
   return (
     <Box flexDirection="column" flexGrow={1}>

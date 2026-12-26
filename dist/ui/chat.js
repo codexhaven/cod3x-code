@@ -309,7 +309,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const composerRows = INPUT_ROWS + 2 + 1; // box borders + hint line
     // Live streaming bubble: cap its display to the tail so a long answer
     // can never push the frame past the terminal height mid-stream.
-    const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 11) - composerRows - 6);
+    const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 4) - composerRows - 6);
     const streamDisplayText = streamingText
         ? tailWrappedLines(streamingText, Math.max(10, termWidth - 4), streamCapLines)
         : '';
@@ -321,7 +321,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // composer; otherwise opening the palette overflows small terminals
     // and the header scrolls off (shake). paletteItems additionally bounds
     // the rendered slice.
-    const availForPanels = Math.max(0, termHeight - (chromeRows ?? 11) - composerRows - thinkingRows - 2);
+    const availForPanels = Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - thinkingRows - 2);
     const paletteItems = paletteOpen ? Math.max(1, Math.min(8, suggestions.length, availForPanels - 4)) : 0;
     const paletteRows = paletteOpen ? paletteItems + 4 : 0;
     const trailItems = trail?.steps?.length
@@ -331,7 +331,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const paletteStart = paletteOpen
         ? Math.max(0, Math.min(paletteIndex - (paletteItems - 1), Math.max(0, suggestions.length - paletteItems)))
         : 0;
-    const messageBudget = Math.max(1, termHeight - (chromeRows ?? 11) - composerRows - paletteRows - trailRows - thinkingRows - 2);
+    const messageBudget = Math.max(1, termHeight - (chromeRows ?? 4) - composerRows - paletteRows - trailRows - thinkingRows - 2);
     const messageLineCost = (m) => {
         const w = Math.max(10, termWidth - 4);
         const title = m.role === 'user' || m.role === 'assistant' ? 1 : 0;
@@ -645,6 +645,24 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             }
         };
     }, [stdin]);
+    // Terminal resize (phone keyboard open/close changes rows constantly):
+    // Ink only redraws changed lines against the OLD frame height, leaving
+    // stray fragments of the previous frame on screen. Clear the screen
+    // and force a re-render so the new frame is drawn from a clean slate.
+    const [, setResizeTick] = useState(0);
+    useEffect(() => {
+        if (!stdout)
+            return;
+        const onResize = () => {
+            try {
+                stdout.write('\x1b[2J\x1b[H');
+            }
+            catch { /* ignore */ }
+            setResizeTick((t) => t + 1);
+        };
+        stdout.on('resize', onResize);
+        return () => { stdout.off?.('resize', onResize); };
+    }, [stdout]);
     return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenCount > 0 && (_jsxs(Text, { dimColor: true, children: ["\u2026 ", hiddenCount, " earlier messages hidden"] })), visibleMessages.map((msg, idx) => (_jsx(MessageBubble, { message: msg, config: config }, idx))), streamDisplayText && (_jsx(MessageBubble, { message: { role: 'assistant', content: streamDisplayText }, config: config })), isThinking && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }) })), isStreaming && !streamDisplayText && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsx(Text, { color: "cyan", children: "Streaming..." }) })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
                         const gi = paletteStart + i;
                         return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));

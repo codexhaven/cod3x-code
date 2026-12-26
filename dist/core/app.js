@@ -8,12 +8,12 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * browser integration, and debug trail visualization
  * ═══════════════════════════════════════════════════════════════
  */
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { Box, Text, useInput, useApp, useStdout } from 'ink';
 import { ChatInterface, inputRowsForHeight } from '../ui/chat.js';
 import { filterCommands, SLASH_COMMANDS } from '../ui/slash-commands.js';
 import { StatusBar } from '../ui/status-bar.js';
-import { Header, headerRowCount } from '../ui/header.js';
+import { Tabs, APP_TABS } from '../ui/tabs.js';
 import { fitText } from '../ui/header-utils.js';
 import { useConversation } from '../hooks/use-conversation.js';
 import { useTools } from '../hooks/use-tools.js';
@@ -44,27 +44,22 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const [mode, setMode] = useState('chat');
     const [isThinking, setIsThinking] = useState(false);
     const [statusMessage, setStatusMessage] = useState('Ready');
-    const [showBanner, setShowBanner] = useState(true);
     const [streamingText, setStreamingText] = useState('');
     const [picker, setPicker] = useState(null);
     const [providerForm, setProviderForm] = useState(null);
-    // Rows occupied outside ChatInterface (header + banner slot + status bar
-    // + optional picker/form boxes). ChatInterface subtracts this from the
+    // Rows occupied outside ChatInterface (1-row tab bar + status bar +
+    // optional picker/form boxes). ChatInterface subtracts this from the
     // terminal height to budget message lines, so the whole frame never
     // exceeds the terminal height and Ink doesn't scroll/shake on redraw.
-    // The banner slot (3 rows, kept reserved after the greeting fades so
-    // the frame doesn't jump) collapses while a picker/form is open, giving
-    // the selector those rows instead of pushing it off-screen.
-    const showBannerSlot = !picker && !providerForm;
-    const BANNER_ROWS = showBannerSlot && showBanner ? 3 : 0;
+    const TAB_ROWS = 1;
     const STATUS_ROWS = 3;
     const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
-    // Picker window shrinks on short terminals so header+picker+composer
-    // never exceed the screen height (previously the header scrolled off).
-    const pickerWin = Math.max(1, Math.min(10, termHeight - headerRowCount(termWidth) - BANNER_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2));
+    // Picker window shrinks on short terminals so tabs+picker+composer
+    // never exceed the screen height.
+    const pickerWin = Math.max(1, Math.min(10, termHeight - TAB_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2));
     const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
     const formRows = providerForm ? 7 : 0;
-    const chromeRows = headerRowCount(termWidth) + BANNER_ROWS + STATUS_ROWS + pickerRows + formRows;
+    const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows;
     const { messages, sendMessage, clearMessages, compact } = useConversation({
         config,
         logger,
@@ -93,12 +88,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         config,
         logger,
     });
-    // Banner stays until the first message, then its rows are reclaimed
-    // for the message area (no permanent 3-row tax, no mid-reading jump).
-    useEffect(() => {
-        if (messages.length > 0)
-            setShowBanner(false);
-    }, [messages.length]);
+    // (Greeting banner removed: the tab bar + status bar carry the chrome.)
     const handleExit = useCallback(() => {
         try {
             llmFactory.cancelAll();
@@ -188,6 +178,13 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setIsThinking(false);
                 setStatusMessage('Cancelled');
             }
+        }
+        // Alt+1..4 jumps straight to a tab (Chat/Swarm/Trail/MCP)
+        if (key.meta && ['1', '2', '3', '4'].includes(input)) {
+            const tab = APP_TABS[Number(input) - 1];
+            if (tab)
+                setMode(tab.id);
+            return;
         }
         if (key.ctrl && input === 'c') {
             handleExit();
@@ -391,10 +388,16 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         setStatusMessage(`Running: ${toolName}...`);
                         addStep('tool_call', `Executing ${toolName}`, { params: toolParams });
                         const result = await executeTool(toolName, toolParams);
-                        currentPrompt = response + '\n<tool_result>' + (result.output || result.error || '').substring(0, 4000) + '</tool_result>\nContinue or give final answer.';
+                        // Combine stdout+stderr: `output || error` hid the actual
+                        // failure reason from both the model and the user.
+                        const outText = String(result.output || '');
+                        const errText = result.error ? String(result.error) : '';
+                        const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
+                            .filter(Boolean).join('\n') || 'Done';
+                        currentPrompt = response + '\n<tool_result>' + combined.substring(0, 4000) + '</tool_result>\nContinue or give final answer.';
                         // Show each executed step in chat (like OpenCode), not only
                         // in the trail view, so the cooking is visible as it happens.
-                        const toolOut = String(result.output || result.error || 'Done').replace(/\s+/g, ' ').trim();
+                        const toolOut = combined.replace(/\s+/g, ' ').trim();
                         sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ${result.success ? 'OK' : 'ERROR'}: ${toolOut.slice(0, 220)}`, 'tool');
                         addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
                     }
@@ -586,7 +589,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
         }
     }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection]);
-    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBannerSlot && showBanner && (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
+    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Tabs, { active: mode, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when
                         // possible (the old fixed "-4" offset assumed a 10-item window

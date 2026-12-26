@@ -10,6 +10,7 @@
  */
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import fs from 'fs';
 const execAsync = promisify(exec);
 export const definition = {
     name: 'bash',
@@ -19,13 +20,23 @@ export const definition = {
     parameters: [
         { name: 'command', type: 'string', description: 'Shell command to execute', required: true },
         { name: 'cwd', type: 'string', description: 'Working directory', required: false },
-        { name: 'timeout', type: 'number', description: 'Timeout in milliseconds', required: false, default: 30000 },
+        { name: 'timeout', type: 'number', description: 'Timeout in milliseconds (values under 1000 are treated as seconds)', required: false, default: 120000 },
         { name: 'env', type: 'object', description: 'Environment variables', required: false },
     ],
     handler: async (params, context) => {
         let command = params.command;
-        const cwd = params.cwd ? params.cwd : context.cwd;
-        const timeout = params.timeout || 30000;
+        let cwd = params.cwd ? params.cwd : context.cwd;
+        // A missing cwd makes exec fail with an opaque ENOENT; fall back to
+        // the workspace instead of failing the call.
+        if (!fs.existsSync(cwd))
+            cwd = context.cwd;
+        // Models routinely pass timeout in seconds (e.g. 60). Values <1000
+        // are interpreted as seconds; floor at 5s so instant-kill accidents
+        // (60ms for `pkg install`) can't happen.
+        let timeout = params.timeout ?? 120000;
+        if (timeout > 0 && timeout < 1000)
+            timeout *= 1000;
+        timeout = Math.max(timeout, 5000);
         const env = params.env;
         // Platform-specific command adaptation
         const platform = context.platform;
