@@ -31,7 +31,11 @@ export const definition = {
             };
         }
         catch (error) {
-            return { success: false, output: '', error: `Read error: ${error.message}` };
+            return {
+                success: false,
+                output: '',
+                error: `Read error: ${error.message} (resolved: ${path.resolve(context.cwd, filePath || '')}; workspace: ${context.cwd}; home: ${context.platform.homeDir})`,
+            };
         }
     },
 };

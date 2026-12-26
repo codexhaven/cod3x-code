@@ -15,7 +15,7 @@ export const APP_TABS = [
 export const Tabs = ({ active, model, provider, width }) => {
     const showRight = width >= 56;
     const right = showRight
-        ? fitText(`${displayModel(model, 28)} · ${provider}`, Math.max(8, width - 36))
+        ? fitText(`${displayModel(model, width < 90 ? 16 : 28)} · ${provider}`, Math.max(8, width - 36))
         : '';
     return (_jsxs(Box, { justifyContent: "space-between", paddingX: 1, children: [_jsx(Box, { children: APP_TABS.map((t, i) => (_jsxs(Text, { children: [i > 0 ? _jsx(Text, { dimColor: true, children: "  " }) : null, t.id === active
                             ? _jsxs(Text, { inverse: true, bold: true, color: "cyan", children: [" ", t.label, " "] })

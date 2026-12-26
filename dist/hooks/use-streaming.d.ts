@@ -13,8 +13,10 @@ interface UseStreamingOptions {
     llmFactory: LLMProviderFactory;
     /** Tool schemas (name, description, parameter names) for the system prompt. */
     toolsDoc?: string;
+    /** Real cwd/home/platform facts so the model stops guessing paths. */
+    envDoc?: string;
 }
-export declare function useStreaming({ config, logger, llmFactory, toolsDoc }: UseStreamingOptions): {
+export declare function useStreaming({ config, logger, llmFactory, toolsDoc, envDoc }: UseStreamingOptions): {
     streamResponse: (prompt: string, history?: ChatMessage[], onToken?: (textSoFar: string) => void) => Promise<string>;
     isStreaming: boolean;
 };

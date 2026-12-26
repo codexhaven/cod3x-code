@@ -36,7 +36,11 @@ export const definition: ToolDefinition = {
         data: { path: filePath, lines: lines.length, offset, limit, size: content.length },
       };
     } catch (error: any) {
-      return { success: false, output: '', error: `Read error: ${error.message}` };
+      return {
+        success: false,
+        output: '',
+        error: `Read error: ${error.message} (resolved: ${path.resolve(context.cwd, filePath || '')}; workspace: ${context.cwd}; home: ${context.platform.homeDir})`,
+      };
     }
   },
 };

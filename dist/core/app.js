@@ -78,11 +78,24 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const toolsDoc = toolRegistry.list()
         .map((t) => `- ${t.name}: ${(t.description || '').slice(0, 90)} | params: ${t.parameters?.map((p) => `${p.name}${p.required ? '' : '?'} (${p.type})`).join(', ') || 'none'}`)
         .join('\n');
+    // Real environment facts for the prompt (OpenCode-style context
+    // injection): without these the model guesses paths like "/home".
+    const envDoc = [
+        'ENVIRONMENT (real values on this device — trust these over habits from other systems):',
+        `- Working directory: ${process.cwd()} (relative tool paths resolve here)`,
+        `- Home directory: ${platform.homeDir}`,
+        `- Platform: ${platform.type} (shell: ${platform.shell})`,
+        ...(platform.type === 'termux'
+            ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like "."']
+            : []),
+        '- Prefer relative paths, or absolute paths under the directories above.',
+    ].join('\n');
     const { streamResponse, isStreaming } = useStreaming({
         config,
         logger,
         llmFactory,
         toolsDoc,
+        envDoc,
     });
     const { trail, addStep, isRecording } = useTrail({
         config,
@@ -361,8 +374,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                             finalResponse = '__EMPTY_RESPONSE__';
                         }
                         else {
-                            const cleaned = stripToolMarkup(response);
-                            finalResponse = cleaned.trim() ? cleaned : '__EMPTY_RESPONSE__';
+                            const cleaned = stripToolMarkup(response).trim();
+                            finalResponse = cleaned ? cleaned : '__EMPTY_RESPONSE__';
                         }
                         break;
                     }
@@ -394,7 +407,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const errText = result.error ? String(result.error) : '';
                         const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
                             .filter(Boolean).join('\n') || 'Done';
-                        currentPrompt = response + '\n<tool_result>' + combined.substring(0, 4000) + '</tool_result>\nContinue or give final answer.';
+                        const continuation = result.success
+                            ? 'Continue or give final answer.'
+                            : 'The tool FAILED. Diagnose the STDERR above, fix the parameters (check the ENVIRONMENT paths/cwd), and RETRY the tool call. Do not give a final answer yet.';
+                        currentPrompt = response + '\n<tool_result>' + combined.substring(0, 4000) + '</tool_result>\n' + continuation;
                         // Show each executed step in chat (like OpenCode), not only
                         // in the trail view, so the cooking is visible as it happens.
                         const toolOut = combined.replace(/\s+/g, ' ').trim();

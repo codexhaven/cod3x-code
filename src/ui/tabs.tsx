@@ -26,7 +26,7 @@ interface TabsProps {
 export const Tabs: React.FC<TabsProps> = ({ active, model, provider, width }) => {
   const showRight = width >= 56;
   const right = showRight
-    ? fitText(`${displayModel(model, 28)} · ${provider}`, Math.max(8, width - 36))
+    ? fitText(`${displayModel(model, width < 90 ? 16 : 28)} · ${provider}`, Math.max(8, width - 36))
     : '';
   return (
     <Box justifyContent="space-between" paddingX={1}>

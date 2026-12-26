@@ -35,7 +35,13 @@ export const definition = {
             return { success: true, output, data: { count: items.length } };
         }
         catch (error) {
-            return { success: false, output: '', error: error.message };
+            // Help the model self-correct instead of giving up: name the real
+            // workspace/home so a guessed path like "/home" can be retried.
+            return {
+                success: false,
+                output: '',
+                error: `${error.message} (resolved: ${path.resolve(context.cwd, dirPath)}; workspace: ${context.cwd}; home: ${context.platform.homeDir} — if you meant the home/workspace listing, retry with that path or ".")`,
+            };
         }
     },
 };

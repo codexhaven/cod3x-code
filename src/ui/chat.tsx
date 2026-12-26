@@ -274,7 +274,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     ? tailWrappedLines(streamingText, Math.max(10, termWidth - 4), streamCapLines)
     : '';
   const streamBubbleLines = streamDisplayText
-    ? 1 + wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
+    ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
     : 0;
   const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines;
   // Panels (palette/trail) get only the rows actually left after chrome +
@@ -297,7 +297,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   );
   const messageLineCost = (m: ChatMessage): number => {
     const w = Math.max(10, termWidth - 4);
-    const title = m.role === 'user' || m.role === 'assistant' ? 1 : 0;
+    const title = 0; // no label rows anymore
     return title + wrappedLineCount(m.content, w);
   };
   const visibleMessages: ChatMessage[] = [];
@@ -308,7 +308,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       if (visibleMessages.length === 0 && cost > messageBudget) {
         // Newest message alone overflows: head+tail with an explicit
         // elision marker within budget (never a silent tail-only clip).
-        const title = messages[i].role === 'user' || messages[i].role === 'assistant' ? 1 : 0;
+        const title = 0;
         visibleMessages.unshift({
           ...messages[i],
           content: elideMiddleLines(messages[i].content, Math.max(10, termWidth - 4), Math.max(3, messageBudget - title)),
@@ -701,40 +701,31 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
 const MessageBubble: React.FC<{ message: ChatMessage; config: Config }> = ({ message, config }) => {
   const colors = config.ui.colors;
 
+  // No per-message label rows ("You"/"Cod3x by CodexHaven") and no
+  // vertical padding — they cost 3 rows per message on phone screens.
+  // User prompts are distinguished by blue text instead.
   switch (message.role) {
     case 'user':
       return (
-        <Box flexDirection="column" paddingX={2} paddingY={1}>
-          <Box>
-            <Text bold color={colors.user}>You</Text>
-          </Box>
-          <Box marginLeft={2}>
-            <Text>{message.content}</Text>
-          </Box>
+        <Box paddingX={2}>
+          <Text color="blue">{message.content}</Text>
         </Box>
       );
     case 'assistant':
       return (
-        <Box flexDirection="column" paddingX={2} paddingY={1}>
-          <Box>
-            <Text bold color={colors.assistant}>Cod3x</Text>
-            <Text color="gray"> by </Text>
-            <Text bold color="green">CodexHaven</Text>
-          </Box>
-          <Box marginLeft={2}>
-            <Text>{message.content}</Text>
-          </Box>
+        <Box paddingX={2}>
+          <Text>{message.content}</Text>
         </Box>
       );
     case 'system':
       return (
-        <Box paddingX={2} paddingY={1}>
+        <Box paddingX={2}>
           <Text color={colors.muted}>{message.content}</Text>
         </Box>
       );
     default:
       return (
-        <Box paddingX={2} paddingY={1}>
+        <Box paddingX={2}>
           <Text>{message.content}</Text>
         </Box>
       );

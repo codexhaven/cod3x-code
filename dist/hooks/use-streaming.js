@@ -7,7 +7,7 @@
  * ═══════════════════════════════════════════════════════════════
  */
 import { useState, useCallback } from 'react';
-export function useStreaming({ config, logger, llmFactory, toolsDoc }) {
+export function useStreaming({ config, logger, llmFactory, toolsDoc, envDoc }) {
     const [isStreaming, setIsStreaming] = useState(false);
     const streamResponse = useCallback(async (prompt, history, onToken) => {
         setIsStreaming(true);
@@ -35,6 +35,7 @@ Example (write a file, then stop and wait for its result):
 <cod3x-params>{"path": "notes.txt", "content": "hello"}</cod3x-params>
 
 After receiving tool results, provide a final answer without tool tags.
+${envDoc ? `\n${envDoc}\n` : ''}
 
 WORKING METHOD — act like a cook, not a librarian serving ready-made answers:
 1. PLAN: before any tool call, write 1-2 short sentences saying what you are about to do and why.
@@ -46,7 +47,8 @@ Meta questions about Cod3x itself (commands, agents, swarm): answer directly fro
 HARD RULES:
 - When a task needs files, commands, search, or any external action, you MUST emit the tool call in the format above and wait for its result. Never invent file listings, contents, or command outputs.
 - Always examine the real workspace via tools before answering questions about it.
-- Make ONE tool call per turn, then continue from the returned <tool_result>.`;
+- Make ONE tool call per turn, then continue from the returned <tool_result>.
+- If a tool call fails, read its STDERR, correct the parameters (paths, cwd, args — see ENVIRONMENT above), and RETRY before giving any final answer. Only stop when the task actually succeeded or is genuinely impossible.`;
             // Prior conversation turns give the model continuity across
             // messages; tool/system notes are folded to 'assistant' so every
             // provider API accepts the history shape.
@@ -99,7 +101,7 @@ HARD RULES:
         finally {
             setIsStreaming(false);
         }
-    }, [config, logger, llmFactory, toolsDoc]);
+    }, [config, logger, llmFactory, toolsDoc, envDoc]);
     return { streamResponse, isStreaming };
 }
 export default useStreaming;
