@@ -16,6 +16,7 @@ export declare class ConfigLoader {
     private configHome;
     private dataHome;
     private portableRoot;
+    private localAiSelection;
     constructor();
     /**
      * Detect portable mode by checking for data/ directory sibling to executable
@@ -33,6 +34,15 @@ export declare class ConfigLoader {
      * Load configuration from a single file
      */
     private loadLevel;
+    /** Apply the Level-2 persisted provider/model captured during load. */
+    private applyPersistedSelection;
+    /**
+     * Persist the TUI's selected provider+model to the machine-local config
+     * (Level 2: ~/.cod3x/config.local.json, or data/config.local.json in
+     * portable mode) so the selection survives restarts until changed.
+     * Other keys already in that file are preserved.
+     */
+    saveAiSelection(provider: string, model: string): Promise<void>;
     /**
      * Apply platform-specific defaults
      */

@@ -23,6 +23,7 @@ export class ConfigLoader {
     configHome = path.join(os.homedir(), CONFIG_DIR);
     dataHome = path.join(os.homedir(), CONFIG_DIR);
     portableRoot = null;
+    localAiSelection = null;
     constructor() {
         this.config = this.deepClone(defaultConfig);
         this.platformDetector = PlatformDetector.getInstance();
@@ -70,6 +71,7 @@ export class ConfigLoader {
      */
     async load(cwd = process.cwd()) {
         this.loadedPaths = [];
+        this.localAiSelection = null;
         // Detect portable mode first
         const portableRoot = this.getPortableRoot();
         if (portableRoot) {
@@ -95,9 +97,13 @@ export class ConfigLoader {
         // Level 1: Global config
         await this.loadLevel(path.join(this.configHome, CONFIG_FILE_NAME));
         // Level 2: Local config (machine-specific, not in git)
-        await this.loadLevel(path.join(this.dataHome, 'config.local.json'));
+        await this.loadLevel(path.join(this.dataHome, 'config.local.json'), true);
         // Level 3: Project config
         await this.loadLevel(path.join(cwd, CONFIG_FILE_NAME));
+        // Persisted TUI selection (provider+model saved to the local level by
+        // saveAiSelection) wins over project templates until changed in the
+        // TUI again. Environment overrides below still win for a single run.
+        this.applyPersistedSelection();
         // Environment variable overrides
         this.applyEnvironmentOverrides();
         // Migrate legacy configs (opencode-proxy was removed; custom is default)
@@ -109,16 +115,49 @@ export class ConfigLoader {
     /**
      * Load configuration from a single file
      */
-    async loadLevel(configPath) {
+    async loadLevel(configPath, captureLocalAi = false) {
         try {
             const content = await fs.readFile(configPath, 'utf-8');
             const parsed = JSON.parse(content);
             this.mergeConfig(parsed);
             this.loadedPaths.push(configPath);
+            if (captureLocalAi && parsed?.ai && typeof parsed.ai === 'object') {
+                this.localAiSelection = {};
+                if ('provider' in parsed.ai)
+                    this.localAiSelection.provider = parsed.ai.provider;
+                if ('model' in parsed.ai)
+                    this.localAiSelection.model = parsed.ai.model;
+            }
         }
         catch {
             // File doesn't exist or is invalid, skip
         }
+    }
+    /** Apply the Level-2 persisted provider/model captured during load. */
+    applyPersistedSelection() {
+        const sel = this.localAiSelection;
+        if (sel?.provider !== undefined)
+            this.config.ai.provider = sel.provider;
+        if (sel?.model !== undefined)
+            this.config.ai.model = sel.model;
+    }
+    /**
+     * Persist the TUI's selected provider+model to the machine-local config
+     * (Level 2: ~/.cod3x/config.local.json, or data/config.local.json in
+     * portable mode) so the selection survives restarts until changed.
+     * Other keys already in that file are preserved.
+     */
+    async saveAiSelection(provider, model) {
+        const dir = this.dataHome;
+        await fs.mkdir(dir, { recursive: true });
+        const file = path.join(dir, 'config.local.json');
+        let existing = {};
+        try {
+            existing = JSON.parse(await fs.readFile(file, 'utf-8'));
+        }
+        catch { /* create fresh */ }
+        existing.ai = { ...(existing.ai || {}), provider, model };
+        await fs.writeFile(file, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
     }
     /**
      * Apply platform-specific defaults

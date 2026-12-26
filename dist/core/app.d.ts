@@ -20,6 +20,8 @@ interface Cod3xAppProps {
     agentOrchestrator: AgentOrchestrator;
     llmFactory: LLMProviderFactory;
     platform: PlatformInfo;
+    /** Persist the current provider+model selection across restarts (best-effort). */
+    onPersistAiSelection?: () => void;
 }
 export declare const Cod3xApp: React.FC<Cod3xAppProps>;
 export default Cod3xApp;

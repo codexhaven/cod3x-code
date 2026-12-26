@@ -53,6 +53,8 @@ interface Cod3xAppProps {
   agentOrchestrator: AgentOrchestrator;
   llmFactory: LLMProviderFactory;
   platform: PlatformInfo;
+  /** Persist the current provider+model selection across restarts (best-effort). */
+  onPersistAiSelection?: () => void;
 }
 
 export const Cod3xApp: React.FC<Cod3xAppProps> = ({
@@ -66,6 +68,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   agentOrchestrator,
   llmFactory,
   platform,
+  onPersistAiSelection,
 }) => {
   const { exit } = useApp();
   const { stdout } = useStdout();
@@ -138,6 +141,10 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     setTimeout(() => process.exit(0), 800).unref();
   }, [exit, llmFactory]);
 
+  const persistAiSelection = useCallback(() => {
+    try { onPersistAiSelection?.(); } catch { /* persistence is best-effort */ }
+  }, [onPersistAiSelection]);
+
   // After a provider switch, fetch that provider's model list and adopt
   // its first model if the persisted model doesn't belong to it (provider
   // supersedes model — no stale NVIDIA ids under OpenAI, etc.).
@@ -149,8 +156,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         config.ai.model = prov.models[0];
         setStatusMessage(`Provider: ${providerId} · Model: ${prov.models[0]}`);
       }
+      persistAiSelection();
     }).catch(() => { /* keep whatever setPrimary adopted */ });
-  }, [config, llmFactory]);
+  }, [config, llmFactory, persistAiSelection]);
 
   const applyPickerSelection = useCallback(() => {
     if (!picker) return;
@@ -159,6 +167,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     if (!item) return;
     if (picker.kind === 'model') {
       config.ai.model = item;
+      persistAiSelection();
       setStatusMessage(`Model: ${item}`);
       sendMessage(`Model switched to ${item} (this session)`, 'system');
     } else if (picker.kind === 'provider') {
@@ -168,6 +177,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         return;
       }
       llmFactory.setPrimary(item as any);
+      persistAiSelection();
       setStatusMessage(`Provider: ${item}`);
       sendMessage(`Provider switched to ${item}`, 'system');
       adoptProviderModels(item);
@@ -176,7 +186,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       setStatusMessage(`Theme: ${item}`);
       sendMessage(`Theme switched to ${item} (this session)`, 'system');
     }
-  }, [picker, config, llmFactory, sendMessage, adoptProviderModels]);
+  }, [picker, config, llmFactory, sendMessage, adoptProviderModels, persistAiSelection]);
 
   // Keyboard shortcuts
   useInput((input, key) => {
@@ -268,6 +278,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         config.ai.provider = next.name as any;
         if (next.model) config.ai.model = next.model;
         else adoptProviderModels(next.name);
+        persistAiSelection();
         setStatusMessage(`Provider: ${next.name}`);
         sendMessage(`Custom provider "${next.name}" added and activated (saved to .cod3xrc). Use /models to pick its models.`, 'assistant');
         return;
@@ -426,7 +437,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         setStatusMessage('Ready');
       }
     },
-    [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory]
+    [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection]
   );
 
   const handleSlashCommand = useCallback(
@@ -479,6 +490,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             }
           } else {
             config.ai.model = args.join(' ');
+            persistAiSelection();
             setStatusMessage(`Model: ${config.ai.model}`);
             sendMessage(`Model switched to ${config.ai.model} (this session)`, 'system');
           }
@@ -517,6 +529,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               sendMessage(`Unknown provider: ${target}\nAvailable: ${llmFactory.getAll().map((pr) => pr.id).join(', ')}`, 'system');
             } else {
               llmFactory.setPrimary(target);
+              persistAiSelection();
               setStatusMessage(`Provider: ${target}`);
               sendMessage(`Provider switched to ${target}`, 'system');
               adoptProviderModels(target);
@@ -606,7 +619,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
       }
     },
-    [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels]
+    [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection]
   );
 
   return (

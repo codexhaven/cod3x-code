@@ -28,7 +28,7 @@ function applyTheme(config, name) {
     Object.assign(config.ui.colors, THEMES[name]);
     config._themeName = name;
 }
-export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, }) => {
+export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
     const termWidth = stdout?.columns ?? 80;
@@ -93,6 +93,12 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         // event loop alive after Ink unmounts.
         setTimeout(() => process.exit(0), 800).unref();
     }, [exit, llmFactory]);
+    const persistAiSelection = useCallback(() => {
+        try {
+            onPersistAiSelection?.();
+        }
+        catch { /* persistence is best-effort */ }
+    }, [onPersistAiSelection]);
     // After a provider switch, fetch that provider's model list and adopt
     // its first model if the persisted model doesn't belong to it (provider
     // supersedes model — no stale NVIDIA ids under OpenAI, etc.).
@@ -105,8 +111,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 config.ai.model = prov.models[0];
                 setStatusMessage(`Provider: ${providerId} · Model: ${prov.models[0]}`);
             }
+            persistAiSelection();
         }).catch(() => { });
-    }, [config, llmFactory]);
+    }, [config, llmFactory, persistAiSelection]);
     const applyPickerSelection = useCallback(() => {
         if (!picker)
             return;
@@ -116,6 +123,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             return;
         if (picker.kind === 'model') {
             config.ai.model = item;
+            persistAiSelection();
             setStatusMessage(`Model: ${item}`);
             sendMessage(`Model switched to ${item} (this session)`, 'system');
         }
@@ -126,6 +134,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 return;
             }
             llmFactory.setPrimary(item);
+            persistAiSelection();
             setStatusMessage(`Provider: ${item}`);
             sendMessage(`Provider switched to ${item}`, 'system');
             adoptProviderModels(item);
@@ -135,7 +144,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setStatusMessage(`Theme: ${item}`);
             sendMessage(`Theme switched to ${item} (this session)`, 'system');
         }
-    }, [picker, config, llmFactory, sendMessage, adoptProviderModels]);
+    }, [picker, config, llmFactory, sendMessage, adoptProviderModels, persistAiSelection]);
     // Keyboard shortcuts
     useInput((input, key) => {
         if (providerForm && key.escape) {
@@ -245,6 +254,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 config.ai.model = next.model;
             else
                 adoptProviderModels(next.name);
+            persistAiSelection();
             setStatusMessage(`Provider: ${next.name}`);
             sendMessage(`Custom provider "${next.name}" added and activated (saved to .cod3xrc). Use /models to pick its models.`, 'assistant');
             return;
@@ -379,7 +389,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setIsThinking(false);
             setStatusMessage('Ready');
         }
-    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory]);
+    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection]);
     const handleSlashCommand = useCallback(async (command, args) => {
         switch (command) {
             case 'exit':
@@ -426,6 +436,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
                 else {
                     config.ai.model = args.join(' ');
+                    persistAiSelection();
                     setStatusMessage(`Model: ${config.ai.model}`);
                     sendMessage(`Model switched to ${config.ai.model} (this session)`, 'system');
                 }
@@ -465,6 +476,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     }
                     else {
                         llmFactory.setPrimary(target);
+                        persistAiSelection();
                         setStatusMessage(`Provider: ${target}`);
                         sendMessage(`Provider switched to ${target}`, 'system');
                         adoptProviderModels(target);
@@ -538,7 +550,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
                 }
         }
-    }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels]);
+    }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection]);
     return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBannerSlot && (showBanner ? (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })) : (
             // Keep the banner's 3 rows reserved after it fades so the frame
             // doesn't jump/shift when the greeting disappears.

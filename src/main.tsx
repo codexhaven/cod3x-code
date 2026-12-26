@@ -177,6 +177,9 @@ program
           agentOrchestrator={agentOrchestrator}
           llmFactory={llmFactory}
           platform={platformInfo}
+          onPersistAiSelection={() => {
+            void configLoader.saveAiSelection(config.ai.provider as string, config.ai.model).catch(() => {});
+          }}
         />
       );
     } catch (error) {
@@ -448,6 +451,9 @@ program
           agentOrchestrator={agentOrchestrator}
           llmFactory={llmFactory}
           platform={platformInfo}
+          onPersistAiSelection={() => {
+            void configLoader.saveAiSelection(config.ai.provider as string, config.ai.model).catch(() => {});
+          }}
         />
       );
     } catch (error) {

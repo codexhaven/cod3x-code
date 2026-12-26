@@ -244,6 +244,8 @@ Cod3x uses a 3-level configuration hierarchy:
 2. **Local**: `~/.cod3x/config.local.json` - Machine-specific (not in git)
 3. **Project**: `./.cod3xrc` - Project-specific settings
 
+Provider/model selections made in the TUI (`/provider`, `/models`) are saved to the Local file and restored on every start until changed there again — for `provider`/`model` they take precedence over the Project level. Environment variables still override everything for a single run.
+
 Environment variables override all levels:
 
 | Variable | Description |

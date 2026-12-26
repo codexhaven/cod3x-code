@@ -148,7 +148,9 @@ program
         }
         console.log(chalk.gray(`Platform: ${platformInfo.type} | Tools: ${toolRegistry.list().length} | Agents: ${agentOrchestrator.getAgents().length}`));
         console.log(chalk.gray(`Type /help for commands\n`));
-        render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo }));
+        render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
+                void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
+            } }));
     }
     catch (error) {
         console.error(chalk.red('Fatal error:'), error);
@@ -389,7 +391,9 @@ program
         }
         console.log(chalk.gray(`Platform: ${platformInfo.type} | Tools: ${toolRegistry.list().length} | Agents: ${agentOrchestrator.getAgents().length}`));
         console.log(chalk.gray(`Type /help for commands\n`));
-        render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo }));
+        render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
+                void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
+            } }));
     }
     catch (error) {
         console.error(chalk.red('Fatal error:'), error);
