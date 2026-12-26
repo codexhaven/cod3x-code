@@ -91,6 +91,27 @@ function enableAltScreen(): void {
   });
 }
 
+/**
+ * Sandbox workspace (--sandbox [dir] / COD3X_SANDBOX): chdir into a
+ * dedicated workspace before config load so the chat loop, swarm
+ * agents and every relative tool path resolve inside it. The tool
+ * registry additionally refuses writes outside the sandbox root
+ * (reads of explicitly named paths remain allowed). This is
+ * workspace confinement for agent behaviour, not OS-level isolation.
+ */
+function applySandbox(dirArg?: string | true): void {
+  const raw = dirArg ?? process.env.COD3X_SANDBOX;
+  if (raw === undefined) return;
+  const root = (raw === true || raw === '1' || raw === '')
+    ? path.join(os.homedir(), '.cod3x', 'workspace')
+    : path.resolve(String(raw));
+  try {
+    fs.mkdirSync(root, { recursive: true });
+    process.chdir(root);
+    process.env.COD3X_SANDBOX_ROOT = root;
+  } catch { /* fall back to current directory */ }
+}
+
 const program = new Command();
 
 program
@@ -106,6 +127,7 @@ program
   .option('-p, --provider <provider>', 'LLM provider')
   .option('-t, --temperature <temp>', 'Temperature', parseFloat)
   .option('--no-stream', 'Disable streaming')
+  .option('--sandbox [dir]', 'Run inside a sandbox workspace (default ~/.cod3x/workspace; or set COD3X_SANDBOX)')
   .option('-s, --session <sessionId>', 'Resume a specific session ID')
   .action(async (options) => {
     try {
@@ -113,6 +135,7 @@ program
       const platformInfo = await platformDetector.detect();
       platformDetector.applyEnvironment(platformInfo);
 
+      applySandbox(options.sandbox);
       const configLoader = new ConfigLoader();
       const config = await configLoader.load();
 
@@ -390,12 +413,14 @@ program
   .option('-m, --model <model>', 'LLM model to use')
   .option('-p, --provider <provider>', 'LLM provider')
   .option('--no-stream', 'Disable streaming')
+  .option('--sandbox [dir]', 'Run inside a sandbox workspace (default ~/.cod3x/workspace; or set COD3X_SANDBOX)')
   .action(async (sessionId, options) => {
     try {
       const platformDetector = PlatformDetector.getInstance();
       const platformInfo = await platformDetector.detect();
       platformDetector.applyEnvironment(platformInfo);
 
+      applySandbox(options.sandbox);
       const configLoader = new ConfigLoader();
       const config = await configLoader.load();
 

@@ -8,6 +8,7 @@
  */
 import fs from 'fs/promises';
 import path from 'path';
+import { homedir } from 'os';
 import { ensureBinary, toolRequirements } from '../tools/availability.js';
 // ─── Filesystem Tools (13) ───
 import * as readFile from '../tools/filesystem/read.js';
@@ -222,6 +223,40 @@ export class ToolRegistry {
                 output: '',
                 error: `Unknown tool: ${name}. Available: ${this.list().map((t) => t.name).join(', ')}`,
             };
+        }
+        // Expand "~" in path-like params (chat loop did this for its own
+        // calls; swarm agents and other paths did not, so "~/palscity"
+        // resolved to "<cwd>/~/palscity" and agents wandered off to
+        // whatever project was nearby). Central expansion fixes all paths.
+        const PATH_KEYS = ['path', 'file', 'source', 'destination', 'output', 'cwd', 'directory', 'filePath', 'dir', 'target', 'root', 'workdir'];
+        const homeDir = this.context.platform?.homeDir || homedir();
+        for (const k of PATH_KEYS) {
+            const v = params[k];
+            if (typeof v === 'string' && (v === '~' || v.startsWith('~/'))) {
+                params[k] = homeDir + v.slice(1);
+            }
+        }
+        // Sandbox confinement: when COD3X_SANDBOX_ROOT is set (--sandbox),
+        // write-shaped tools may not write outside the sandbox root.
+        // Reads/listings of explicitly named paths remain allowed.
+        const sandboxRoot = process.env.COD3X_SANDBOX_ROOT;
+        const WRITE_TOOLS = ['write_file', 'write_json', 'edit_file', 'remove_file', 'move_file', 'copy_file'];
+        if (sandboxRoot && WRITE_TOOLS.includes(name)) {
+            const keysToCheck = PATH_KEYS.filter((k) => !(name === 'copy_file' && k === 'source'));
+            for (const k of keysToCheck) {
+                const v = params[k];
+                if (typeof v === 'string' && v) {
+                    const resolved = path.resolve(this.context.cwd, v);
+                    if (!resolved.startsWith(sandboxRoot)) {
+                        await this.logPermission(name, false, 'sandbox-write');
+                        return {
+                            success: false,
+                            output: '',
+                            error: `Sandbox: refusing to write outside ${sandboxRoot}: ${v}. Work inside the sandbox, or restart without --sandbox if that path was intended.`,
+                        };
+                    }
+                }
+            }
         }
         // Check portable mode safety override for dangerous tools
         if (this.requiresExplicitApproval(name)) {

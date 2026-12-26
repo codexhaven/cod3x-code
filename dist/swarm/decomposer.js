@@ -51,7 +51,7 @@ TASK 2: ...
 
 Be specific and actionable. Each subtask should be independently executable. For research/summarize objectives, include subtasks that gather primary sources (README/repo page/API, file tree, key files) — not just metadata.
 
-Output ONLY the TASK blocks, nothing else. If the objective names a remote repository or URL, the first subtask must fetch/clone that exact remote (e.g. "git clone <url> and read its README").`;
+Output ONLY the TASK blocks, nothing else. If the objective names a remote repository or URL, the first subtask must fetch/clone that exact remote (e.g. "git clone <url> and read its README"). If the objective names a LOCAL path (like ~/palscity or ./project), subtasks must target that exact path — do NOT clone anything and do NOT explore the working directory instead; the first subtask should list/read that named path (its README first).`;
         try {
             const response = await this.llm.chat([
                 { role: 'system', content: 'You are a task decomposition expert. Break down complex coding tasks into clear, executable subtasks.' },

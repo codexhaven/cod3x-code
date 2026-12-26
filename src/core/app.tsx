@@ -173,6 +173,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like "."']
       : []),
     `- Preinstalled dev tools — present: [${installed.present.join(', ') || 'none'}] · missing: [${installed.missing.join(', ') || 'none'}]. Tools check and auto-install known requirements on demand${platform.type === 'termux' ? ' (Termux pkg)' : ''}; if a tool reports a missing binary, install it (${platform.type === 'termux' ? 'Termux: pkg install -y <package>' : 'your package manager'}) and retry.`,
+    ...(process.env.COD3X_SANDBOX_ROOT
+      ? [`- Sandbox workspace: ${process.env.COD3X_SANDBOX_ROOT} — operate here by default; writes outside it are refused by the tool registry. Reading explicitly named paths outside it is allowed.`]
+      : []),
     '- Prefer relative paths, or absolute paths under the directories above.',
   ].join('\n');
 

@@ -251,12 +251,12 @@ export class AgentOrchestrator implements IAgentOrchestrator {
           .map(t => `- ${t.name}: ${(t.description || '').slice(0, 80)} | params: ${t.parameters?.map(p => `${p.name}${p.required ? '' : '?'}`).join(', ') || 'none'}`)
           .join('\n');
 
-        const envLine = `Working directory: ${process.cwd()}; Home: ${homedir()}.${process.platform === 'android' ? ' Termux/Android: there is NO /home directory — use these paths or relative paths.' : ''}`;
+        const envLine = `Working directory: ${process.cwd()}; Home: ${homedir()}.${process.platform === 'android' ? ' Termux/Android: there is NO /home directory — use these paths or relative paths.' : ''}${process.env.COD3X_SANDBOX_ROOT ? ` Sandbox: ${process.env.COD3X_SANDBOX_ROOT} (operate here by default; writes outside it are refused).` : ''}`;
         const systemPrompt = `${agent?.systemPrompt || `You are a ${role}`}
 
 ${envLine}
 
-WORKING METHOD: briefly plan, then emit ONE <cod3x-tool> call per turn and wait for its <tool_result>. If a tool fails, read STDERR, fix the parameters, and retry before answering. Gather primary evidence with tools (files, listings, fetches) — never invent results. For research/summarize tasks, inspect primary sources (README, repo page/API, file tree, key files); a search snippet alone is not a summary. If your task names a remote repository or URL, fetch/clone THAT remote first (git clone / fetch_url / GitHub API) — do not substitute local directory exploration.`;
+WORKING METHOD: briefly plan, then emit ONE <cod3x-tool> call per turn and wait for its <tool_result>. If a tool fails, read STDERR, fix the parameters, and retry before answering. Gather primary evidence with tools (files, listings, fetches) — never invent results. For research/summarize tasks, inspect primary sources (README, repo page/API, file tree, key files); a search snippet alone is not a summary. If your task names a remote repository or URL, fetch/clone THAT remote first (git clone / fetch_url / GitHub API) — do not substitute local directory exploration. TARGET DISCIPLINE: if your task names a local path (like ~/palscity), verify THAT exact path first (list/read it; tools expand ~ to Home above). If it errors, fix the path using the ENVIRONMENT line and retry — NEVER substitute a different project/directory that happens to be nearby, and never clone when a local path was named.`;
         const prompt = `Task: ${task.description}
 ${task.context ? `Context: ${task.context}` : ''}
 ${task.files ? `Files: ${task.files.join(', ')}` : ''}
@@ -427,7 +427,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
       const synth = await this.llm.chat([
         {
           role: 'system',
-          content: 'You are the synthesis lead for a Cod3x swarm. Merge the specialist agents\' findings into ONE thorough, well-structured final answer to the objective. Be specific: name files, paths, URLs, commands and concrete findings from the outputs. Cover every subtask, resolve overlaps/contradictions, and drop tool syntax/assistant chatter. For research/summarize objectives structure it as: what it is, structure/stack, key features/code, how to run/use it — using only evidence present in the outputs; flag gaps instead of inventing.',
+          content: 'You are the synthesis lead for a Cod3x swarm. Merge the specialist agents\' findings into ONE thorough, well-structured final answer to the objective. Be specific: name files, paths, URLs, commands and concrete findings from the outputs. Cover every subtask, resolve overlaps/contradictions, and drop tool syntax/assistant chatter. For research/summarize objectives structure it as: what it is, structure/stack, key features/code, how to run/use it — using only evidence present in the outputs; flag gaps instead of inventing. FIRST verify the outputs are about the objective\'s named subject (path/repo/topic): if agents explored a different project or directory than the objective names, lead by saying so explicitly and answering only from outputs that match the objective — never present the wrong subject\'s details as the answer.',
         },
         { role: 'user', content: `Objective: ${objective}\n\nAgent outputs:\n${outputs.slice(0, 12000)}` },
       ]);
