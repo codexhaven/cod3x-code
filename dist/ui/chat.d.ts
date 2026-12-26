@@ -24,6 +24,9 @@ interface ChatInterfaceProps {
     streamingText?: string;
     /** Masked cooking counter while tools run ("+ 2 commands, 1 edit"). */
     activityText?: string;
+    /** Per-step details revealed under the masked summary (Ctrl+O). */
+    activityDetails?: string[];
+    activityExpanded?: boolean;
 }
 /** Composer is always exactly this many content rows tall (plus borders),
  *  so typing more lines scrolls inside the box instead of growing it and

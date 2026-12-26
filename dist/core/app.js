@@ -63,6 +63,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const [statusMessage, setStatusMessage] = useState('Ready');
     const [streamingText, setStreamingText] = useState('');
     const [activityText, setActivityText] = useState('');
+    const [activityDetails, setActivityDetails] = useState([]);
+    const [activityExpanded, setActivityExpanded] = useState(false);
     const [picker, setPicker] = useState(null);
     const [providerForm, setProviderForm] = useState(null);
     // Rows occupied outside ChatInterface (1-row tab bar + status bar +
@@ -224,7 +226,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             clearMessages();
         }
         if (key.ctrl && input === 'o') {
-            setMode(mode === 'mcp' ? 'chat' : 'mcp');
+            // Expand/collapse the masked tool steps under the last summary.
+            setActivityExpanded((v) => !v);
         }
         if (key.ctrl && input === 's') {
             setMode(mode === 'swarm' ? 'chat' : 'swarm');
@@ -383,7 +386,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 // into a live "+ N commands, M edits" counter; failures stay
                 // visible individually below.
                 const activity = { commands: 0, edits: 0, reads: 0, other: 0 };
+                const stepDetails = [];
                 let failedTools = 0;
+                setActivityExpanded(false);
                 const refreshActivity = () => {
                     const s = formatActivity(activity);
                     setActivityText(s ? s + (failedTools ? ` · ${failedTools} failed` : '') : '');
@@ -449,10 +454,12 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const toolOut = combined.replace(/\s+/g, ' ').trim();
                         if (result.success) {
                             activity[toolCategory(toolName)]++;
+                            stepDetails.push(`${toolName}(${JSON.stringify(toolParams).slice(0, 60)}) → OK`);
                             refreshActivity();
                         }
                         else {
                             failedTools++;
+                            stepDetails.push(`${toolName}(${toolParamsForMsg.slice(0, 60)}) → ERROR`);
                             refreshActivity();
                             sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ERROR: ${toolOut.slice(0, 220)}`, 'tool');
                         }
@@ -460,6 +467,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     }
                     catch (e) {
                         failedTools++;
+                        stepDetails.push(`${toolNameForMsg}(${toolParamsForMsg.slice(0, 60)}) → ERROR`);
                         refreshActivity();
                         sendMessage(`⚙ ${toolNameForMsg}(${toolParamsForMsg}) → ERROR: ${e.message.slice(0, 220)}`, 'tool');
                         currentPrompt = contBase + '\n<tool_error>' + e.message + '</tool_error>\nTry again with correct parameters.';
@@ -473,6 +481,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     finalResponse = 'Task incomplete after maximum turns. Please refine your request.';
                 }
                 const activitySummary = formatActivity(activity);
+                setActivityDetails(stepDetails);
                 if (activitySummary) {
                     sendMessage(activitySummary + (failedTools ? ` (${failedTools} failed)` : ''), 'system');
                 }
@@ -628,7 +637,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setMode(mode === 'trail' ? 'chat' : 'trail');
                 break;
             case 'help':
-                sendMessage(`Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Start a new session\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x swarm <objective> - Multi-agent swarm\n  cod3x agent <role> <t>  - Run a specific agent\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - MCP mode\n  Ctrl+S   - Swarm mode\n  Ctrl+T   - Trail view\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`, 'system');
+                sendMessage(`Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Start a new session\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x swarm <objective> - Multi-agent swarm\n  cod3x agent <role> <t>  - Run a specific agent\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1-4  - Switch tabs (Chat/Swarm/Trail/MCP)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+S   - Swarm mode\n  Ctrl+T   - Trail view\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`, 'system');
                 break;
             default:
                 if (!command) {
@@ -655,7 +664,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
         }
     }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection]);
-    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Tabs, { active: mode, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
+    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Tabs, { active: mode, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when
                         // possible (the old fixed "-4" offset assumed a 10-item window

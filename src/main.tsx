@@ -73,6 +73,23 @@ import { LLMProviderFactory } from '@llm/provider';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/**
+ * Host the interactive TUI in the alternate screen: the tab bar stays
+ * pinned at the top for the whole session (no inline anchoring below
+ * the shell prompt, no frame fragments/tabs repeated in scrollback),
+ * and the previous screen is restored on exit. SIGKILL cannot run the
+ * restore handler (true for any app); `reset` recovers that case.
+ */
+let altScreenEnabled = false;
+function enableAltScreen(): void {
+  if (altScreenEnabled || !process.stdout.isTTY) return;
+  altScreenEnabled = true;
+  process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H');
+  process.on('exit', () => {
+    try { process.stdout.write('\x1b[?1049l'); } catch { /* ignore */ }
+  });
+}
+
 const program = new Command();
 
 program
@@ -162,6 +179,7 @@ program
       // No pre-render prints: anything written to stdout before Ink
       // mounts shifts the frame down and eats rows from the top.
 
+      enableAltScreen();
       render(
         <Cod3xApp
           config={config}
@@ -431,6 +449,7 @@ program
       // No pre-render prints: anything written to stdout before Ink
       // mounts shifts the frame down and eats rows from the top.
 
+      enableAltScreen();
       render(
         <Cod3xApp
           config={config}

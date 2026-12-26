@@ -64,6 +64,26 @@ import { PlatformDetector } from './platform/detector.js';
 import { LLMProviderFactory } from './llm/provider.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+/**
+ * Host the interactive TUI in the alternate screen: the tab bar stays
+ * pinned at the top for the whole session (no inline anchoring below
+ * the shell prompt, no frame fragments/tabs repeated in scrollback),
+ * and the previous screen is restored on exit. SIGKILL cannot run the
+ * restore handler (true for any app); `reset` recovers that case.
+ */
+let altScreenEnabled = false;
+function enableAltScreen() {
+    if (altScreenEnabled || !process.stdout.isTTY)
+        return;
+    altScreenEnabled = true;
+    process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H');
+    process.on('exit', () => {
+        try {
+            process.stdout.write('\x1b[?1049l');
+        }
+        catch { /* ignore */ }
+    });
+}
 const program = new Command();
 program
     .name('cod3x')
@@ -144,6 +164,7 @@ program
         });
         // No pre-render prints: anything written to stdout before Ink
         // mounts shifts the frame down and eats rows from the top.
+        enableAltScreen();
         render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
             } }));
@@ -383,6 +404,7 @@ program
         });
         // No pre-render prints: anything written to stdout before Ink
         // mounts shifts the frame down and eats rows from the top.
+        enableAltScreen();
         render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
             } }));

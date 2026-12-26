@@ -29,6 +29,9 @@ interface ChatInterfaceProps {
   streamingText?: string;
   /** Masked cooking counter while tools run ("+ 2 commands, 1 edit"). */
   activityText?: string;
+  /** Per-step details revealed under the masked summary (Ctrl+O). */
+  activityDetails?: string[];
+  activityExpanded?: boolean;
 }
 
 /** Composer is always exactly this many content rows tall (plus borders),
@@ -162,29 +165,15 @@ function tailWrappedLines(text: string, width: number, maxLines: number): string
   return lines.slice(-Math.max(1, maxLines)).join('\n');
 }
 
-/**
- * Head+tail elision for one oversized message: keep the beginning (the
- * point of the answer) and the end, with an explicit marker for the
- * hidden middle — instead of silently showing only the tail, which
- * read as "the page hides my messages".
- */
-function elideMiddleLines(text: string, width: number, maxLines: number): string {
-  const max = Math.max(3, maxLines);
+/** Hard-wrap text to display lines of at most `width` columns. */
+function wrapLines(text: string, width: number): string[] {
   const w = Math.max(1, width);
   const lines: string[] = [];
   for (const para of text.split('\n')) {
     if (para.length === 0) { lines.push(''); continue; }
     for (let i = 0; i < para.length; i += w) lines.push(para.slice(i, i + w));
   }
-  if (lines.length <= max) return lines.join('\n');
-  const tailCount = Math.max(1, Math.floor((max - 1) / 3));
-  const headCount = Math.max(1, max - 1 - tailCount);
-  const hidden = lines.length - headCount - tailCount;
-  return [
-    ...lines.slice(0, headCount),
-    `… (${hidden} lines hidden — full answer in session history) …`,
-    ...lines.slice(lines.length - tailCount),
-  ].join('\n');
+  return lines.length ? lines : [''];
 }
 
 type Row = { text: string; start: number };
@@ -201,12 +190,17 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   chromeRows,
   streamingText,
   activityText,
+  activityDetails,
+  activityExpanded,
 }) => {
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [paletteIndex, setPaletteIndex] = useState(0);
+  // Transcript viewport: lines scrolled up from the tail (0 = follow).
+  const [scrollOffset, setScrollOffset] = useState(0);
+  useEffect(() => { setScrollOffset(0); }, [messages.length]);
   // Ref mirrors of the editing state. Ink can deliver several keypresses
   // from one stdin chunk before React re-renders, so a handler reading the
   // state values above sees the same stale cursor/input for every key in
@@ -279,7 +273,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   const streamBubbleLines = streamDisplayText
     ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
     : 0;
-  const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines + (activityText ? 1 : 0);
+  // Expanded masked-step details occupy real rows in the budget.
+  const detailsCap = Math.max(2, Math.floor(Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - 6) / 2));
+  const displayDetails = activityExpanded && activityDetails?.length ? activityDetails.slice(-detailsCap) : [];
+  const detailsRows = displayDetails.length
+    + (activityExpanded && (activityDetails?.length || 0) > displayDetails.length ? 1 : 0);
+  const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines + (activityText ? 1 : 0) + detailsRows;
   // Panels (palette/trail) get only the rows actually left after chrome +
   // composer; otherwise opening the palette overflows small terminals
   // and the header scrolls off (shake). paletteItems additionally bounds
@@ -294,36 +293,40 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   const paletteStart = paletteOpen
     ? Math.max(0, Math.min(paletteIndex - (paletteItems - 1), Math.max(0, suggestions.length - paletteItems)))
     : 0;
-  const messageBudget = Math.max(
+  const rawLineBudget = Math.max(
     1,
-    termHeight - (chromeRows ?? 4) - composerRows - paletteRows - trailRows - thinkingRows - 2, // hidden-line + small safety margin
+    termHeight - (chromeRows ?? 4) - composerRows - paletteRows - trailRows - thinkingRows - 2, // scroll-hint line + safety
   );
-  const messageLineCost = (m: ChatMessage): number => {
-    const w = Math.max(10, termWidth - 4);
-    const title = 0; // no label rows anymore
-    return title + wrappedLineCount(m.content, w);
-  };
+  // Flatten the complete transcript to display lines and window it.
+  // Nothing is elided or dropped: PgUp/PgDn moves the viewport,
+  // new messages snap back to the tail (follow mode).
+  const msgWrapWidth = Math.max(10, termWidth - 4);
+  const allLines: { text: string; role: ChatMessage['role']; msgIdx: number }[] = [];
+  messages.forEach((m, idx) => {
+    for (const ln of wrapLines(m.content, msgWrapWidth)) allLines.push({ text: ln, role: m.role, msgIdx: idx });
+  });
+  const linesBudget = Math.max(1, rawLineBudget - (allLines.length > rawLineBudget ? 1 : 0));
+  const maxScrollOffset = Math.max(0, allLines.length - linesBudget);
+  const effScrollOffset = Math.min(scrollOffset, maxScrollOffset);
+  const windowEnd = allLines.length - effScrollOffset;
+  const windowStart = Math.max(0, windowEnd - linesBudget);
   const visibleMessages: ChatMessage[] = [];
   {
-    let used = 0;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const cost = messageLineCost(messages[i]);
-      if (visibleMessages.length === 0 && cost > messageBudget) {
-        // Newest message alone overflows: head+tail with an explicit
-        // elision marker within budget (never a silent tail-only clip).
-        const title = 0;
-        visibleMessages.unshift({
-          ...messages[i],
-          content: elideMiddleLines(messages[i].content, Math.max(10, termWidth - 4), Math.max(3, messageBudget - title)),
-        });
-        break;
+    let lastIdx = -1;
+    for (const e of allLines.slice(windowStart, windowEnd)) {
+      if (e.msgIdx === lastIdx && visibleMessages.length) {
+        visibleMessages[visibleMessages.length - 1].content += '\n' + e.text;
+      } else {
+        visibleMessages.push({ role: e.role, content: e.text });
+        lastIdx = e.msgIdx;
       }
-      if (used + cost > messageBudget) break;
-      visibleMessages.unshift(messages[i]);
-      used += cost;
     }
   }
-  const hiddenCount = messages.length - visibleMessages.length;
+  const hiddenLinesAbove = windowStart;
+  let summaryIdx = -1;
+  visibleMessages.forEach((m, i) => {
+    if (m.role === 'system' && /^\+ \d/.test(m.content)) summaryIdx = i;
+  });
 
   const setCursorBoth = useCallback((pos: number) => {
     const clamped = Math.max(0, Math.min(pos, inputRef.current.length));
@@ -429,6 +432,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     const curSuggestions = filterCommands(curInput);
     const curPaletteOpen = curSuggestions.length > 0 && !pickerActive;
     const isDelete = key.delete || raw === '\x1b[3~' || /^\x1b\[3[;\d]*~$/.test(raw || '');
+    // Transcript viewport scrolling (complete responses stay reachable).
+    if (key.pageUp) { setScrollOffset((o) => o + Math.max(1, linesBudget)); return; }
+    if (key.pageDown) { setScrollOffset((o) => Math.max(0, o - Math.max(1, linesBudget))); return; }
     if (curPaletteOpen) {
       if (key.upArrow) {
         const next = (paletteIndexRef.current - 1 + curSuggestions.length) % curSuggestions.length;
@@ -612,11 +618,18 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     <Box flexDirection="column" flexGrow={1}>
       {/* Messages Area */}
       <Box flexDirection="column" flexGrow={1}>
-        {hiddenCount > 0 && (
-          <Text dimColor>… {hiddenCount} earlier messages hidden</Text>
+        {hiddenLinesAbove > 0 && (
+          <Text dimColor>{fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth))}</Text>
         )}
         {visibleMessages.map((msg, idx) => (
-          <MessageBubble key={idx} message={msg} config={config} />
+          <React.Fragment key={idx}>
+            <MessageBubble message={msg} config={config} />
+            {idx === summaryIdx && displayDetails.map((d, di) => (
+              <Box key={di} paddingX={2}>
+                <Text dimColor>{fitText('  ' + d, Math.max(8, termWidth - 6))}</Text>
+              </Box>
+            ))}
+          </React.Fragment>
         ))}
         {streamDisplayText && (
           <MessageBubble message={{ role: 'assistant', content: streamDisplayText }} config={config} />
@@ -701,7 +714,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           })
         )}
       </Box>
-      <Text dimColor>{fitText('Enter send · Ctrl+J new line · ↑↓ history/cursor · Ctrl+U clear · Ctrl+A/E line home/end', Math.max(10, termWidth))}</Text>
+      <Text dimColor>{fitText('Enter send · Ctrl+J new line · PgUp/PgDn scroll · Ctrl+O tool details · Ctrl+U clear · Ctrl+A/E home/end', Math.max(10, termWidth))}</Text>
     </Box>
   );
 };
