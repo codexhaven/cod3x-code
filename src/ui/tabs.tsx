@@ -14,6 +14,25 @@ export interface SessionTabInfo {
   model?: string;
 }
 
+/** Default label for a fresh session tab (replaced by its first prompt). */
+export const defaultSessionLabel = (id: number) => `S${id}`;
+
+/**
+ * Name a session after its first user prompt (so tabs are recognisable
+ * at a glance instead of S1/S2/S3). Collapses whitespace/newlines,
+ * strips legacy !swarm/!agent prefixes, caps at 28 chars.
+ */
+export function sessionLabelFromPrompt(text: string): string {
+  let t = (text || '')
+    .trim()
+    .replace(/^(?:!swarm|!agent)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!t) return '';
+  if (t.length > 28) t = t.slice(0, 27).trimEnd() + '…';
+  return t;
+}
+
 interface TabsProps {
   /** Session tabs to render (max MAX_SESSION_TABS). */
   tabs: SessionTabInfo[];
@@ -36,17 +55,21 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeIndex, model, provider, 
     ? fitText(`${displayModel(model, width < 90 ? 16 : 28)} · ${provider}`, Math.max(8, width - 36))
     : '';
   const showModels = width >= 84;
+  const labelMax = width >= 84 ? 28 : width >= 56 ? 18 : 12;
   return (
     <Box justifyContent="space-between" paddingX={1}>
       <Box>
-        {tabs.map((t, i) => (
-          <Text key={t.id}>
-            {i > 0 ? <Text dimColor>  </Text> : null}
-            {i === activeIndex
-              ? <Text inverse bold color="cyan"> {t.label}{showModels && t.model ? ` ${displayModel(t.model, 14)}` : ''} </Text>
-              : <Text dimColor> {t.label}{showModels && t.model ? ` ${displayModel(t.model, 14)}` : ''} </Text>}
-          </Text>
-        ))}
+        {tabs.map((t, i) => {
+          const label = fitText(t.label, labelMax);
+          return (
+            <Text key={t.id}>
+              {i > 0 ? <Text dimColor>  </Text> : null}
+              {i === activeIndex
+                ? <Text inverse bold color="cyan"> {label}{showModels && t.model ? ` ${displayModel(t.model, 14)}` : ''} </Text>
+                : <Text dimColor> {label}{showModels && t.model ? ` ${displayModel(t.model, 14)}` : ''} </Text>}
+            </Text>
+          );
+        })}
       </Box>
       {right ? <Text color="gray">{right}</Text> : null}
     </Box>

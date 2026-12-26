@@ -352,3 +352,17 @@ describe('tolerant tool-call extraction (mangled model output)', () => {
     expect(out).not.toContain('cod3x-tool');
   });
 });
+
+describe('session tab naming from first prompt', () => {
+  it('uses the first prompt as the tab label', async () => {
+    const { sessionLabelFromPrompt, defaultSessionLabel } = await import('../src/ui/tabs');
+    expect(defaultSessionLabel(2)).toBe('S2');
+    expect(sessionLabelFromPrompt('summarize this,~palscity')).toBe('summarize this,~palscity');
+    expect(sessionLabelFromPrompt('  check   the\n palscity  dir ')).toBe('check the palscity dir');
+    expect(sessionLabelFromPrompt('!swarm Build a REST API')).toBe('Build a REST API');
+    expect(sessionLabelFromPrompt('   ')).toBe('');
+    const long = sessionLabelFromPrompt('x'.repeat(60));
+    expect(long.length).toBeLessThanOrEqual(28);
+    expect(long.endsWith('…')).toBe(true);
+  });
+});

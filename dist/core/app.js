@@ -13,7 +13,7 @@ import { Box, Text, useInput, useApp, useStdout } from 'ink';
 import { ChatInterface, inputRowsForHeight } from '../ui/chat.js';
 import { filterCommands, SLASH_COMMANDS } from '../ui/slash-commands.js';
 import { StatusBar } from '../ui/status-bar.js';
-import { Tabs, MAX_SESSION_TABS } from '../ui/tabs.js';
+import { Tabs, MAX_SESSION_TABS, sessionLabelFromPrompt } from '../ui/tabs.js';
 import { fitText } from '../ui/header-utils.js';
 import { useConversation } from '../hooks/use-conversation.js';
 import { useTools } from '../hooks/use-tools.js';
@@ -410,6 +410,17 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setStatusMessage(`Provider: ${next.name}`);
             sendMessage(`Custom provider "${next.name}" added and activated (saved to .cod3xrc). Use /models to pick its models.`, 'assistant');
             return;
+        }
+        // Name the session after its first user prompt (instead of S1/S2/S3)
+        // so tabs are easy to tell apart at a glance.
+        {
+            const cur = sessionsRef.current[activeSessionRef.current];
+            if (cur && /^S\d+$/.test(cur.label) && !(messagesRef.current || []).some((m) => m.role === 'user')) {
+                const label = sessionLabelFromPrompt(content);
+                if (label) {
+                    setSessions((prev) => prev.map((s, i) => (i === activeSessionRef.current ? { ...s, label } : s)));
+                }
+            }
         }
         setIsThinking(true);
         setStatusMessage('Thinking...');

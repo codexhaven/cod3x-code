@@ -24,7 +24,7 @@ import {
 import { ChatInterface, inputRowsForHeight } from '@ui/chat';
 import { filterCommands, SLASH_COMMANDS } from '@ui/slash-commands';
 import { StatusBar } from '@ui/status-bar';
-import { Tabs, MAX_SESSION_TABS } from '@ui/tabs';
+import { Tabs, MAX_SESSION_TABS, sessionLabelFromPrompt } from '@ui/tabs';
 import { fitText } from '@ui/header-utils';
 import { useConversation } from '@hooks/use-conversation';
 import { useTools } from '@hooks/use-tools';
@@ -438,6 +438,17 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         setStatusMessage(`Provider: ${next.name}`);
         sendMessage(`Custom provider "${next.name}" added and activated (saved to .cod3xrc). Use /models to pick its models.`, 'assistant');
         return;
+      }
+      // Name the session after its first user prompt (instead of S1/S2/S3)
+      // so tabs are easy to tell apart at a glance.
+      {
+        const cur = sessionsRef.current[activeSessionRef.current];
+        if (cur && /^S\d+$/.test(cur.label) && !(messagesRef.current || []).some((m: any) => m.role === 'user')) {
+          const label = sessionLabelFromPrompt(content);
+          if (label) {
+            setSessions((prev) => prev.map((s, i) => (i === activeSessionRef.current ? { ...s, label } : s)));
+          }
+        }
       }
       setIsThinking(true);
       setStatusMessage('Thinking...');

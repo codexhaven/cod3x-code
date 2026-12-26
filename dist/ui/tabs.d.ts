@@ -9,6 +9,14 @@ export interface SessionTabInfo {
     provider?: string;
     model?: string;
 }
+/** Default label for a fresh session tab (replaced by its first prompt). */
+export declare const defaultSessionLabel: (id: number) => string;
+/**
+ * Name a session after its first user prompt (so tabs are recognisable
+ * at a glance instead of S1/S2/S3). Collapses whitespace/newlines,
+ * strips legacy !swarm/!agent prefixes, caps at 28 chars.
+ */
+export declare function sessionLabelFromPrompt(text: string): string;
 interface TabsProps {
     /** Session tabs to render (max MAX_SESSION_TABS). */
     tabs: SessionTabInfo[];
