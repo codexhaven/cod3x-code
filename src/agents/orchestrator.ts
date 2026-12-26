@@ -23,6 +23,7 @@ import {
 } from '@codex-types/index';
 import { homedir } from 'os';
 import { SwarmEngine } from '@swarm/engine';
+import { extractFirstToolCall } from '@utils/tool-call';
 import { TaskDecomposer } from '@swarm/decomposer';
 
 interface ChainedTask {
@@ -296,15 +297,15 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
         };
         for (let turn = 0; turn < MAX_TURNS; turn++) {
           const response = await chatWithRetry();
-          const toolMatch = response.match(/<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/s);
-          if (!toolMatch) {
+          const toolCall = extractFirstToolCall(response);
+          if (!toolCall || !toolCall.name) {
             finalText = response;
             break;
           }
-          const toolName = toolMatch[1].trim();
+          const toolName = toolCall.name;
           let toolResultText: string;
           try {
-            const toolParams = JSON.parse(toolMatch[2].trim());
+            const toolParams = JSON.parse(toolCall.paramsJson);
             this.logger.info(`Agent executing tool: ${toolName}`, toolParams);
             const toolResult = await this.tools.execute(toolName, toolParams);
             const outText = String(toolResult.output || '');
@@ -315,11 +316,16 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
             toolResultText = `ERROR - ${e.message}`;
           }
           toolCallCount++;
-          messages.push({ role: 'assistant', content: toolMatch[0] });
+          messages.push({ role: 'assistant', content: toolCall.raw });
           const failed = toolResultText.startsWith('FAILED') || toolResultText.startsWith('ERROR');
+          const notFound = /ENOENT|no such file|not found|cannot stat|Failed to read/i.test(toolResultText);
           messages.push({
             role: 'user',
-            content: `<tool_result>${toolResultText}</tool_result>\n${failed ? 'Diagnose the error, fix the parameters, and retry the tool if the task is not done.' : 'Continue or give final answer.'}`,
+            content: `<tool_result>${toolResultText}</tool_result>\n${failed
+              ? notFound
+                ? 'That path does not exist. LOCATE it before concluding anything: list the working directory (.) and Home, then run a bounded find by name under Home and /sdcard (e.g. find ~ /sdcard -maxdepth 3 -iname \'*name*\' 2>/dev/null; watch case/hyphen variants), then retry with the real path. Do not report it missing until you have searched those places.'
+                : 'Diagnose the error, fix the parameters, and retry the tool if the task is not done.'
+              : 'Continue the task. If this result does not yet contain or prove what you are looking for (e.g. a listing without the named target), that is not evidence it is missing — keep searching: list Home, then bounded find by name under Home and /sdcard, before concluding. Give the final answer only when the task is actually done.'}`,
           });
         }
         if (!finalText) {
@@ -328,7 +334,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
             : '';
         }
         const enhancedOutput = (finalText || '')
-          .replace(/<cod3x-tool>[\s\S]*?(?:<\/cod3x-tool>|$)/g, '')
+          .replace(/<cod3\d?x-tool>[\s\S]*?(?:<\/cod3\d?x-tool>|$)/g, '')
           .replace(/<plan>([\s\S]*?)<\/plan>/gi, '$1')
           .trim();
 

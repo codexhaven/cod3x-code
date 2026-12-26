@@ -319,3 +319,36 @@ describe('git_log directory path', () => {
     expect(String(res.output)).not.toContain('not a git repository');
   });
 });
+
+describe('tolerant tool-call extraction (mangled model output)', () => {
+  it('salvages the first call when closing tags are typo\'d and calls are fused', async () => {
+    const { extractFirstToolCall } = await import('../src/utils/tool-call');
+    const garbled = 'Let me search.\n<cod3x-tool>glob_search</cod32x-tool>\n<cod3x-params>{"pattern": "**/*palscity*", "limit": 20}</cod3x-params>\n</cod3x-tool>\n<cod3x-tool>web_search({"query":"palscity","maxResults":5})';
+    const call = extractFirstToolCall(garbled);
+    expect(call?.name).toBe('glob_search');
+    expect(JSON.parse(call!.paramsJson)).toEqual({ pattern: '**/*palscity*', limit: 20 });
+  });
+
+  it('parses a well-formed call', async () => {
+    const { extractFirstToolCall } = await import('../src/utils/tool-call');
+    const call = extractFirstToolCall('<cod3x-tool>read_file</cod3x-tool>\n<cod3x-params>{"path": "a.ts"}</cod3x-params>');
+    expect(call?.name).toBe('read_file');
+    expect(JSON.parse(call!.paramsJson)).toEqual({ path: 'a.ts' });
+  });
+
+  it('balanced-brace params keep nested objects and braces in strings', async () => {
+    const { extractFirstToolCall } = await import('../src/utils/tool-call');
+    const call = extractFirstToolCall('<cod3x-tool>bash</cod3x-tool><cod3x-params>{"command": "echo {hi}", "opts": {"a": 1}}</cod3x-params>');
+    expect(JSON.parse(call!.paramsJson)).toEqual({ command: 'echo {hi}', opts: { a: 1 } });
+  });
+
+  it('stripToolCallMarkup removes typo\'d and fused markup, keeps narration', async () => {
+    const { stripToolCallMarkup } = await import('../src/utils/tool-call');
+    const garbled = 'Working on it.\n<cod3x-tool>glob_search</cod32x-tool>\n<cod3x-params>{"pattern": "**/*palscity*"}</cod3x-params>\n</cod3x-tool>\n<cod3x-tool>web_search({"query":"palscity"})';
+    const out = stripToolCallMarkup(garbled);
+    expect(out).toContain('Working on it.');
+    expect(out).not.toContain('cod32x');
+    expect(out).not.toContain('palscity*');
+    expect(out).not.toContain('cod3x-tool');
+  });
+});

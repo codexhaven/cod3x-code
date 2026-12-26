@@ -20,6 +20,7 @@ import { useTools } from '../hooks/use-tools.js';
 import { useStreaming } from '../hooks/use-streaming.js';
 import { useTrail } from '../hooks/use-trail.js';
 import { installedSummary, toolRequirements } from '../tools/availability.js';
+import { extractFirstToolCall, stripToolCallMarkup } from '../utils/tool-call.js';
 const THEMES = {
     codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
     midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
@@ -53,19 +54,13 @@ function stripToolMarkup(text) {
     let s = text
         .replace(/<plan>([\s\S]*?)<\/plan>/gi, '$1')
         .replace(/<thinking>[\s\S]*?(?:<\/thinking>|$)/gi, '');
-    s = s.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
-    // Orphan params (tool tag missing/malformed) must not leak into chat.
-    s = s.replace(/<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
-    // Stray closing/opening tool tags alone must not leak either.
-    s = s.replace(/<\/?cod3x-(?:tool|params)>/g, '');
+    // Tool-call markup (complete, orphaned, typo'd variants) via shared util.
+    s = stripToolCallMarkup(s);
     // Models sometimes echo the previous turn's injected blocks back —
     // never display them as chat text.
     s = s.replace(/<tool_result>[\s\S]*?(?:<\/tool_result>|$)/g, '');
     s = s.replace(/<tool_error>[\s\S]*?(?:<\/tool_error>|$)/g, '');
     s = s.replace(/^\s*Continue or give final answer\.\s*$/gm, '');
-    const idx = s.indexOf('<cod3x-tool>');
-    if (idx >= 0)
-        s = s.slice(0, idx);
     return s.trimEnd();
 }
 export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, }) => {
@@ -480,9 +475,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         setStreamingText(stripToolMarkup(text));
                     });
                     setStreamingText('');
-                    // Parse tool calls from response
-                    const toolMatch = response.match(/<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/s);
-                    if (!toolMatch) {
+                    // Parse tool calls from response (tolerant extractor: typo'd
+                    // tags / fused calls salvage the first call cleanly instead
+                    // of capturing a garbage name spanning two calls).
+                    const toolCall = extractFirstToolCall(response);
+                    if (!toolCall || !toolCall.name) {
                         if (!response.trim()) {
                             finalResponse = '__EMPTY_RESPONSE__';
                         }
@@ -503,12 +500,12 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     // posted to the chat — the human eye should only see tool
                     // activity (counter/failures) and the final answer. The
                     // narration still goes back to the model via contBase.
-                    const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolMatch[0]}`;
-                    let toolNameForMsg = toolMatch[1].trim();
-                    let toolParamsForMsg = toolMatch[2].trim().slice(0, 120);
+                    const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolCall.raw}`;
+                    let toolNameForMsg = toolCall.name;
+                    let toolParamsForMsg = toolCall.paramsJson.slice(0, 120);
                     try {
-                        const toolName = toolMatch[1].trim();
-                        const toolParams = JSON.parse(toolMatch[2].trim());
+                        const toolName = toolCall.name;
+                        const toolParams = JSON.parse(toolCall.paramsJson);
                         toolNameForMsg = toolName;
                         toolParamsForMsg = JSON.stringify(toolParams).slice(0, 120);
                         // Expand ~ in paths
