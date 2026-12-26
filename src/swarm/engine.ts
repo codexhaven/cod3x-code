@@ -27,6 +27,8 @@ export class SwarmEngine implements Swarm {
   agents: Agent[] = [];
   tasks: SwarmTask[] = [];
   status: SwarmStatus = 'idle';
+  /** Optional live progress reporter (task started/completed/failed). */
+  onProgress?: (msg: string) => void;
   private logger: Logger;
   private startTime: number = 0;
 
@@ -244,6 +246,7 @@ export class SwarmEngine implements Swarm {
     swarmTask.status = 'running';
     swarmTask.startedAt = new Date();
     this.logger.info(`Swarm ${this.id}: Executing task ${swarmTask.id}`);
+    this.onProgress?.(`▶ ${swarmTask.task.description.slice(0, 70)}`);
 
     const agent = this.agents.find(a => a.id === swarmTask.agent);
     if (!agent) {
@@ -259,6 +262,10 @@ export class SwarmEngine implements Swarm {
         swarmTask.status = result.success ? 'completed' : 'failed';
         swarmTask.completedAt = new Date();
         this.logger.info(`Swarm ${this.id}: Task ${swarmTask.id} ${swarmTask.status}`);
+        const secs = Math.max(1, Math.round((swarmTask.completedAt.getTime() - swarmTask.startedAt!.getTime()) / 1000));
+        this.onProgress?.(result.success
+          ? `✓ ${swarmTask.task.description.slice(0, 70)} (${secs}s)`
+          : `✗ ${swarmTask.task.description.slice(0, 70)} failed`);
         return;
       } catch (error) {
         this.logger.warn(`Swarm ${this.id}: Task ${swarmTask.id} attempt ${attempt + 1} failed`);
@@ -272,6 +279,7 @@ export class SwarmEngine implements Swarm {
             output: '',
             summary: `Failed after ${this.config.retryAttempts + 1} attempts: ${(error as Error).message}`,
           };
+          this.onProgress?.(`✗ ${swarmTask.task.description.slice(0, 70)} failed`);
         }
       }
     }

@@ -76,10 +76,11 @@ function enableAltScreen() {
     if (altScreenEnabled || !process.stdout.isTTY)
         return;
     altScreenEnabled = true;
-    process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H');
+    // Enter alt screen + enable SGR mouse reporting (wheel/swipe scrolling)
+    process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h');
     process.on('exit', () => {
         try {
-            process.stdout.write('\x1b[?1049l');
+            process.stdout.write('\x1b[?1006l\x1b[?1000l\x1b[?1049l');
         }
         catch { /* ignore */ }
     });

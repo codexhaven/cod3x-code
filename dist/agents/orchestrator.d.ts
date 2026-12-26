@@ -23,6 +23,9 @@ export declare class AgentOrchestrator implements IAgentOrchestrator {
     private swarmEngine?;
     private decomposer?;
     private executionHistory;
+    private progressCb;
+    /** Live progress reporting (task start/finish, synthesis) to the UI. */
+    setProgressCallback(cb: ((msg: string) => void) | null): void;
     constructor(config: AgentsConfig, llm: LLMProvider, logger: Logger, tools: ToolRegistry);
     /**
      * Initialize swarm components if enabled

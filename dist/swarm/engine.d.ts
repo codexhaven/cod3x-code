@@ -14,6 +14,8 @@ export declare class SwarmEngine implements Swarm {
     agents: Agent[];
     tasks: SwarmTask[];
     status: SwarmStatus;
+    /** Optional live progress reporter (task started/completed/failed). */
+    onProgress?: (msg: string) => void;
     private logger;
     private startTime;
     constructor(config: SwarmConfig, logger: Logger, id?: string);

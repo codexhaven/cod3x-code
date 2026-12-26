@@ -52,7 +52,18 @@ function tokenizeChunk(text) {
                     break;
                 }
                 const final = text[j];
-                const parts = text.slice(i + 2, j).split(';').map((p) => parseInt(p, 10) || 0);
+                const rawParams = text.slice(i + 2, j);
+                if (rawParams.startsWith('<')) {
+                    // SGR mouse event: ESC[<button;x;yM (press/move) or m (release)
+                    const mp = rawParams.slice(1).split(';').map((p) => parseInt(p, 10) || 0);
+                    tokens.push({
+                        raw: text.slice(i, j + 1),
+                        key: { mouse: true, mouseButton: mp[0] || 0, mouseX: mp[1] || 0, mouseY: mp[2] || 0, mouseRelease: final === 'm' },
+                    });
+                    i = j + 1;
+                    continue;
+                }
+                const parts = rawParams.split(';').map((p) => parseInt(p, 10) || 0);
                 const mod = parts[1] || 0;
                 const key = {};
                 if (mod === 2)
@@ -249,6 +260,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const escBufferRef = useRef('');
     const escTimerRef = useRef(null);
     const processTokenRef = useRef(() => { });
+    const lastMouseYRef = useRef(null);
     const { stdout } = useStdout();
     const { stdin } = useStdin();
     const termWidth = stdout?.columns ?? 80;
@@ -473,6 +485,57 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             setScrollOffset((o) => Math.max(0, o - Math.max(1, linesBudget)));
             return;
         }
+        // Mouse wheel / touch swipe (Termux forwards touch as mouse events
+        // when reporting is enabled): all of these compose with PgUp/PgDn
+        // through the same scrollOffset.
+        if (key.mouse) {
+            const btn = key.mouseButton || 0;
+            if (btn === 64)
+                setScrollOffset((o) => o + 3); // wheel up -> older
+            else if (btn === 65)
+                setScrollOffset((o) => Math.max(0, o - 3)); // wheel down -> newer
+            else if ((btn & 32) && (btn & 3) === 0 && !key.mouseRelease) {
+                const y = key.mouseY || 0;
+                const lastY = lastMouseYRef.current;
+                if (lastY !== null && y !== lastY) {
+                    const dy = lastY - y; // swipe up (y decreases) reveals older lines
+                    setScrollOffset((o) => (dy > 0 ? o + dy : Math.max(0, o + dy)));
+                }
+                lastMouseYRef.current = y;
+            }
+            if (key.mouseRelease)
+                lastMouseYRef.current = null;
+            return;
+        }
+        // Arrows/Home/End scroll the conversation when the prompt is empty;
+        // Shift+arrows scroll anytime. With text present they keep their
+        // editing meanings (cursor/history/line home-end). Ctrl+A/E always
+        // remain line home/end. Home=first line, End=latest.
+        const scrollKeysActive = !curInput || key.shift;
+        if (scrollKeysActive && key.shift && key.upArrow) {
+            setScrollOffset((o) => o + 1);
+            return;
+        }
+        if (scrollKeysActive && key.shift && key.downArrow) {
+            setScrollOffset((o) => Math.max(0, o - 1));
+            return;
+        }
+        if (!curInput && key.upArrow) {
+            setScrollOffset((o) => o + 1);
+            return;
+        }
+        if (!curInput && key.downArrow) {
+            setScrollOffset((o) => Math.max(0, o - 1));
+            return;
+        }
+        if (scrollKeysActive && key.home) {
+            setScrollOffset(Number.MAX_SAFE_INTEGER);
+            return;
+        }
+        if (scrollKeysActive && key.end) {
+            setScrollOffset(0);
+            return;
+        }
         if (curPaletteOpen) {
             if (key.upArrow) {
                 const next = (paletteIndexRef.current - 1 + curSuggestions.length) % curSuggestions.length;
@@ -686,6 +749,112 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                     return (_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [globalIdx === 0 ? '>' : ' ', " "] }), before, isCursorRow && _jsx(Text, { inverse: true, children: cursorChar }), after] }, vi));
                 })) }), _jsx(Text, { dimColor: true, children: fitText('Enter send · Ctrl+J new line · PgUp/PgDn scroll · Ctrl+O tool details · Ctrl+U clear · Ctrl+A/E home/end', Math.max(10, termWidth)) })] }));
 };
+/**
+ * Terminal markdown rendering for assistant text (chat, swarm synthesis
+ * and streaming all share this path): models emit **bold**, `code`,
+ * ### headings and pipe tables — raw, that looks amateur in a terminal.
+ * Here: bold -> bold teal, code -> yellow, headings -> clean teal-bold
+ * lines, tables -> pipe-free rows, bullets -> •, stray markers stripped.
+ * Emphasis is carried by colour/weight, not asterisks and slashes.
+ */
+const EMPHASIS_COLOR = '#00D4AA';
+function renderInline(text, keyPrefix) {
+    const out = [];
+    const re = /(\*\*[^*\n]+?\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+?\*|\[[^\]\n]+\]\([^)\n]+\)|~~[^~\n]+~~)/g;
+    let last = 0;
+    let m;
+    let k = 0;
+    const pushPlain = (s) => {
+        const cleaned = s.replace(/\*\*/g, '').replace(/__/g, '').replace(/`/g, '');
+        if (cleaned)
+            out.push(cleaned);
+    };
+    while ((m = re.exec(text)) !== null) {
+        if (m.index > last)
+            pushPlain(text.slice(last, m.index));
+        const tok = m[0];
+        const key = `${keyPrefix}-${k++}`;
+        if (tok.startsWith('**') || tok.startsWith('__')) {
+            out.push(_jsx(Text, { bold: true, color: EMPHASIS_COLOR, children: tok.slice(2, -2) }, key));
+        }
+        else if (tok.startsWith('`')) {
+            out.push(_jsx(Text, { color: "yellow", children: tok.slice(1, -1) }, key));
+        }
+        else if (tok.startsWith('[')) {
+            const link = tok.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+            if (link) {
+                out.push(_jsx(Text, { color: "cyan", underline: true, children: link[1] }, key));
+                if (link[2] && link[2] !== link[1])
+                    out.push(_jsxs(Text, { dimColor: true, children: [" (", link[2], ")"] }, key + 'u'));
+            }
+            else
+                pushPlain(tok);
+        }
+        else if (tok.startsWith('~~')) {
+            out.push(_jsx(Text, { dimColor: true, children: tok.slice(2, -2) }, key));
+        }
+        else {
+            out.push(_jsx(Text, { italic: true, children: tok.slice(1, -1) }, key));
+        }
+        last = m.index + tok.length;
+    }
+    if (last < text.length)
+        pushPlain(text.slice(last));
+    return out;
+}
+function renderAssistantContent(content) {
+    const lines = content.split('\n');
+    const out = [];
+    let i = 0;
+    let key = 0;
+    while (i < lines.length) {
+        const raw = lines[i];
+        const trimmed = raw.trim();
+        // Pipe table block -> pipe-free rows (separator row dropped,
+        // first row rendered as an emphasized header).
+        if (/^\|/.test(trimmed)) {
+            const rows = [];
+            while (i < lines.length && /^\s*\|/.test(lines[i])) {
+                const cells = lines[i].trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+                if (!cells.every((c) => /^:?-{2,}:?$/.test(c)))
+                    rows.push(cells);
+                i++;
+            }
+            for (const [r, cells] of rows.entries()) {
+                out.push(_jsx(Text, { children: cells.map((c, ci) => (_jsxs(React.Fragment, { children: [ci > 0 ? _jsx(Text, { dimColor: true, children: '  ' }) : null, r === 0
+                                ? _jsx(Text, { bold: true, color: EMPHASIS_COLOR, children: renderInline(c, `t${key}-${ci}`) })
+                                : renderInline(c, `t${key}-${ci}`)] }, ci))) }, key++));
+            }
+            continue;
+        }
+        const heading = trimmed.match(/^#{1,6}\s+(.*)$/);
+        if (heading) {
+            out.push(_jsx(Text, { bold: true, color: EMPHASIS_COLOR, children: renderInline(heading[2], `h${key}`) }, key++));
+            i++;
+            continue;
+        }
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+            out.push(_jsx(Text, { dimColor: true, children: '─'.repeat(24) }, key++));
+            i++;
+            continue;
+        }
+        const bullet = trimmed.match(/^[-*•]\s+(.*)$/);
+        if (bullet) {
+            out.push(_jsxs(Text, { children: [_jsx(Text, { dimColor: true, children: "\u2022 " }), renderInline(bullet[1], `b${key}`)] }, key++));
+            i++;
+            continue;
+        }
+        const quote = trimmed.match(/^>\s?(.*)$/);
+        if (quote) {
+            out.push(_jsxs(Text, { dimColor: true, children: ["\u2502 ", renderInline(quote[1], `q${key}`)] }, key++));
+            i++;
+            continue;
+        }
+        out.push(_jsx(Text, { children: renderInline(raw, `l${key}`) }, key++));
+        i++;
+    }
+    return out;
+}
 const MessageBubble = ({ message, config }) => {
     const colors = config.ui.colors;
     // No per-message label rows ("You"/"Cod3x by CodexHaven") and no
@@ -695,7 +864,8 @@ const MessageBubble = ({ message, config }) => {
         case 'user':
             return (_jsx(Box, { paddingX: 2, children: _jsx(Text, { color: "blue", children: message.content }) }));
         case 'assistant':
-            return (_jsx(Box, { paddingX: 2, children: _jsx(Text, { children: message.content }) }));
+            // Shared by single-agent chat, swarm synthesis and streaming.
+            return (_jsx(Box, { paddingX: 2, flexDirection: "column", children: renderAssistantContent(message.content) }));
         case 'system':
             return (_jsx(Box, { paddingX: 2, children: _jsx(Text, { color: colors.muted, children: message.content }) }));
         default:

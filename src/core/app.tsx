@@ -389,8 +389,10 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           
           const objective = content.replace('!swarm ', '').replace('use swarm', '').trim();
           sendMessage(content, 'user');
-          
+          (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
+
           const result = await agentOrchestrator.executeSwarm(objective);
+          (agentOrchestrator as any).setProgressCallback?.(null);
           
           sendMessage(result.output || result.summary, 'assistant');
           addStep('agent_call', 'Swarm execution completed', { output: result.summary });
@@ -700,7 +702,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             setMode('swarm');
             const objective = args.join(' ');
             setStatusMessage('Running swarm...');
+            (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
             const result = await agentOrchestrator.executeSwarm(objective);
+            (agentOrchestrator as any).setProgressCallback?.(null);
             sendMessage(result.output || result.summary, 'assistant');
             setStatusMessage('Swarm complete');
           } else {

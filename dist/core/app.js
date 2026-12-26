@@ -355,7 +355,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setStatusMessage('Swarm mode active...');
                 const objective = content.replace('!swarm ', '').replace('use swarm', '').trim();
                 sendMessage(content, 'user');
+                agentOrchestrator.setProgressCallback?.((msg) => sendMessage(msg, 'system'));
                 const result = await agentOrchestrator.executeSwarm(objective);
+                agentOrchestrator.setProgressCallback?.(null);
                 sendMessage(result.output || result.summary, 'assistant');
                 addStep('agent_call', 'Swarm execution completed', { output: result.summary });
                 setStatusMessage('Swarm complete');
@@ -638,7 +640,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     setMode('swarm');
                     const objective = args.join(' ');
                     setStatusMessage('Running swarm...');
+                    agentOrchestrator.setProgressCallback?.((msg) => sendMessage(msg, 'system'));
                     const result = await agentOrchestrator.executeSwarm(objective);
+                    agentOrchestrator.setProgressCallback?.(null);
                     sendMessage(result.output || result.summary, 'assistant');
                     setStatusMessage('Swarm complete');
                 }

@@ -40,6 +40,15 @@ export class AgentOrchestrator implements IAgentOrchestrator {
   private swarmEngine?: SwarmEngine;
   private decomposer?: TaskDecomposer;
   private executionHistory: { timestamp: number; agent: string; task: string; result: AgentResult }[] = [];
+  private progressCb: ((msg: string) => void) | null = null;
+
+  /** Live progress reporting (task start/finish, synthesis) to the UI. */
+  setProgressCallback(cb: ((msg: string) => void) | null): void {
+    this.progressCb = cb;
+    if (this.swarmEngine) {
+      this.swarmEngine.onProgress = cb ? (m) => cb(m) : undefined;
+    }
+  }
 
   constructor(config: AgentsConfig, llm: LLMProvider, logger: Logger, tools: ToolRegistry) {
     this.config = config;
@@ -65,6 +74,10 @@ export class AgentOrchestrator implements IAgentOrchestrator {
       },
       this.logger
     );
+    if (this.progressCb) {
+      const cb = this.progressCb;
+      this.swarmEngine.onProgress = (m) => cb(m);
+    }
     this.decomposer = new TaskDecomposer(this.llm, this.logger);
     this.logger.info('Swarm engine initialized');
   }
@@ -384,9 +397,11 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
     }
 
     this.logger.info('Executing with swarm', { objective: objective.slice(0, 100) });
+    this.progressCb?.(`Swarm: decomposing “${objective.slice(0, 60)}”`);
 
     // Decompose into subtasks
     const graph = await this.decomposer.decompose(objective, context);
+    this.progressCb?.(`Swarm plan (${graph.nodes.length} tasks): ${graph.nodes.map(n => n.task.description.slice(0, 45)).join(' · ').slice(0, 200)}`);
     
     // Register agents with swarm
     this.swarmEngine.registerAgents(Array.from(this.agents.values()));
@@ -396,6 +411,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
     const result = await this.swarmEngine.execute(tasks);
 
     // Synthesize results
+    this.progressCb?.('Swarm: synthesizing final answer…');
     const outputs = result.tasks
       .filter(t => t.result?.success)
       .map(t => `### ${t.task.description}\n${t.result!.output}`)
