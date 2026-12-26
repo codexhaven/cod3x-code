@@ -55,7 +55,9 @@ HARD RULES:
             const historyMessages = (history || [])
                 .filter((m) => m.content && m.content.trim())
                 .slice(-12)
-                .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }));
+                // Cap per-message context: one huge past answer must not balloon
+                // every future prompt (display keeps the full text).
+                .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.slice(0, 4000) }));
             const messages = [
                 { role: 'system', content: systemPrompt },
                 ...historyMessages,

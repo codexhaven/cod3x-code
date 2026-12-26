@@ -27,6 +27,8 @@ interface ChatInterfaceProps {
   chromeRows?: number;
   /** Live assistant text while streaming (tool markup already stripped). */
   streamingText?: string;
+  /** Masked cooking counter while tools run ("+ 2 commands, 1 edit"). */
+  activityText?: string;
 }
 
 /** Composer is always exactly this many content rows tall (plus borders),
@@ -198,6 +200,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   pickerActive,
   chromeRows,
   streamingText,
+  activityText,
 }) => {
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -276,7 +279,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   const streamBubbleLines = streamDisplayText
     ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
     : 0;
-  const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines;
+  const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines + (activityText ? 1 : 0);
   // Panels (palette/trail) get only the rows actually left after chrome +
   // composer; otherwise opening the palette overflows small terminals
   // and the header scrolls off (shake). paletteItems additionally bounds
@@ -617,6 +620,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         ))}
         {streamDisplayText && (
           <MessageBubble message={{ role: 'assistant', content: streamDisplayText }} config={config} />
+        )}
+        {activityText && (
+          <Box paddingX={2}>
+            <Text dimColor>{activityText}</Text>
+          </Box>
         )}
         {isThinking && (
           <Box paddingX={2} paddingY={1}>

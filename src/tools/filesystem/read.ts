@@ -22,7 +22,7 @@ export const definition: ToolDefinition = {
     try {
       const absolutePath = path.resolve(context.cwd, filePath);
 
-      if (!absolutePath.startsWith(context.cwd) && !context.config.permissions.allowedPaths.some((p: string) => absolutePath.startsWith(path.resolve(p)))) {
+      if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !context.config.permissions.allowedPaths.some((p: string) => absolutePath.startsWith(path.resolve(p)))) {
         return { success: false, output: '', error: `Security: Path ${filePath} is outside allowed directories` };
       }
 

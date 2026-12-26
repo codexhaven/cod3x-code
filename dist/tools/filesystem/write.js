@@ -26,7 +26,7 @@ export const definition = {
         try {
             const absolutePath = path.resolve(context.cwd, filePath);
             // Security check
-            if (!absolutePath.startsWith(context.cwd) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
+            if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
                 return { success: false, output: '', error: `Security: Path ${filePath} is outside allowed directories` };
             }
             // Check if exists

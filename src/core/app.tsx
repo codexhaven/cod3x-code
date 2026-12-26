@@ -42,6 +42,24 @@ function applyTheme(config: Config, name: string): void {
   (config as any)._themeName = name;
 }
 
+type ActivityCounts = { commands: number; edits: number; reads: number; other: number };
+
+function toolCategory(name: string): keyof ActivityCounts {
+  if (['bash', 'spawn', 'eval_code'].includes(name) || name.startsWith('git_')) return 'commands';
+  if (['write_file', 'write_json', 'edit_file', 'generate_tests', 'refactor_code'].includes(name)) return 'edits';
+  if (['read_file', 'read_json', 'list_directory', 'glob_search', 'grep_search', 'find_files', 'file_stat', 'search_code', 'semantic_search', 'file_search', 'count_tokens', 'extract_imports', 'analyze_code', 'lint_code', 'find_dead_code'].includes(name)) return 'reads';
+  return 'other';
+}
+
+/** OpenCode-style masked activity summary: "+ 3 commands, 7 edits". */
+function formatActivity(c: ActivityCounts): string {
+  const parts: [keyof ActivityCounts, string][] = [
+    ['commands', 'command'], ['edits', 'edit'], ['reads', 'read'], ['other', 'tool'],
+  ];
+  const strs = parts.filter(([k]) => c[k] > 0).map(([k, s]) => `${c[k]} ${s}${c[k] === 1 ? '' : 's'}`);
+  return strs.length ? '+ ' + strs.join(', ') : '';
+}
+
 /** Remove tool-call markup (complete or partial) from model text for display. */
 function stripToolMarkup(text: string): string {
   let s = text.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
@@ -86,6 +104,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [isThinking, setIsThinking] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Ready');
   const [streamingText, setStreamingText] = useState('');
+  const [activityText, setActivityText] = useState('');
   const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme'; items: string[]; index: number } | null>(null);
   const [providerForm, setProviderForm] = useState<null | { step: number; name: string; baseURL: string; apiKey: string; model: string }>(null);
   // Rows occupied outside ChatInterface (1-row tab bar + status bar +
@@ -403,6 +422,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           let currentPrompt = enhancedContent;
           let finalResponse = '';
           const MAX_TURNS = 10;
+          // Masked cooking activity (OpenCode-style): successes collapse
+          // into a live "+ N commands, M edits" counter; failures stay
+          // visible individually below.
+          const activity: ActivityCounts = { commands: 0, edits: 0, reads: 0, other: 0 };
+          let failedTools = 0;
+          const refreshActivity = () => {
+            const s = formatActivity(activity);
+            setActivityText(s ? s + (failedTools ? ` · ${failedTools} failed` : '') : '');
+          };
+          setActivityText('');
 
           for (let turn = 0; turn < MAX_TURNS; turn++) {
             setStatusMessage(`Turn ${turn + 1}/${MAX_TURNS}...`);
@@ -427,8 +456,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 
             // Show the cook's plan/narration (text around the tool call)
             // instead of discarding it and serving only the final answer.
-            const narration = stripToolMarkup(response);
-            if (narration.trim()) sendMessage(narration.trim(), 'assistant');
+            // Cap it: reasoning models can ramble for tens of thousands of
+            // chars around a call, which then balloons every later prompt
+            // (log showed a 22k narration carried into each next turn).
+            const narration = stripToolMarkup(response).trim();
+            const narrationShort = narration.length > 600 ? narration.slice(0, 600) + '…' : narration;
+            if (narrationShort) sendMessage(narrationShort, 'assistant');
+            const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolMatch[0]}`;
 
             let toolNameForMsg = toolMatch[1].trim();
             let toolParamsForMsg = toolMatch[2].trim().slice(0, 120);
@@ -460,17 +494,26 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               const continuation = result.success
                 ? 'Continue or give final answer.'
                 : 'The tool FAILED. Diagnose the STDERR above, fix the parameters (check the ENVIRONMENT paths/cwd), and RETRY the tool call. Do not give a final answer yet.';
-              currentPrompt = response + '\n<tool_result>' + combined.substring(0, 4000) + '</tool_result>\n' + continuation;
+              currentPrompt = contBase + '\n<tool_result>' + combined.substring(0, 2000) + '</tool_result>\n' + continuation;
 
-              // Show each executed step in chat (like OpenCode), not only
-              // in the trail view, so the cooking is visible as it happens.
+              // Mask successes into the activity counter; keep failures
+              // visible individually (they need attention/retry).
               const toolOut = combined.replace(/\s+/g, ' ').trim();
-              sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ${result.success ? 'OK' : 'ERROR'}: ${toolOut.slice(0, 220)}`, 'tool');
+              if (result.success) {
+                activity[toolCategory(toolName)]++;
+                refreshActivity();
+              } else {
+                failedTools++;
+                refreshActivity();
+                sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ERROR: ${toolOut.slice(0, 220)}`, 'tool');
+              }
 
               addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
             } catch (e) {
+              failedTools++;
+              refreshActivity();
               sendMessage(`⚙ ${toolNameForMsg}(${toolParamsForMsg}) → ERROR: ${(e as Error).message.slice(0, 220)}`, 'tool');
-              currentPrompt = response + '\n<tool_error>' + (e as Error).message + '</tool_error>\nTry again with correct parameters.';
+              currentPrompt = contBase + '\n<tool_error>' + (e as Error).message + '</tool_error>\nTry again with correct parameters.';
               addStep('error', `Tool execution error`, { error: (e as Error).message });
             }
           }
@@ -481,6 +524,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             finalResponse = 'Task incomplete after maximum turns. Please refine your request.';
           }
           
+          const activitySummary = formatActivity(activity);
+          if (activitySummary) {
+            sendMessage(activitySummary + (failedTools ? ` (${failedTools} failed)` : ''), 'system');
+          }
+          setActivityText('');
           sendMessage(finalResponse, 'assistant');
           addStep('llm_request', 'Response complete', { responseLength: finalResponse.length });
         }
@@ -491,6 +539,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         addStep('error', 'Message processing failed', { error: errorMsg });
       } finally {
         setIsThinking(false);
+        setStreamingText('');
+        setActivityText('');
         setStatusMessage('Ready');
       }
     },
@@ -692,6 +742,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         <ChatInterface
           chromeRows={chromeRows}
           streamingText={streamingText}
+          activityText={activityText}
           pickerActive={!!picker}
           messages={messages}
           onSendMessage={handleSendMessage}

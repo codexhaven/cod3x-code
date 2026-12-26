@@ -22,6 +22,8 @@ interface ChatInterfaceProps {
     chromeRows?: number;
     /** Live assistant text while streaming (tool markup already stripped). */
     streamingText?: string;
+    /** Masked cooking counter while tools run ("+ 2 commands, 1 edit"). */
+    activityText?: string;
 }
 /** Composer is always exactly this many content rows tall (plus borders),
  *  so typing more lines scrolls inside the box instead of growing it and
