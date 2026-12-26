@@ -829,7 +829,7 @@ function renderAssistantContent(content) {
         }
         const heading = trimmed.match(/^#{1,6}\s+(.*)$/);
         if (heading) {
-            out.push(_jsx(Text, { bold: true, color: EMPHASIS_COLOR, children: renderInline(heading[2], `h${key}`) }, key++));
+            out.push(_jsx(Text, { bold: true, color: EMPHASIS_COLOR, children: renderInline(heading[1], `h${key}`) }, key++));
             i++;
             continue;
         }

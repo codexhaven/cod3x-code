@@ -844,7 +844,7 @@ function renderAssistantContent(content: string): React.ReactNode[] {
 
     const heading = trimmed.match(/^#{1,6}\s+(.*)$/);
     if (heading) {
-      out.push(<Text key={key++} bold color={EMPHASIS_COLOR}>{renderInline(heading[2], `h${key}`)}</Text>);
+      out.push(<Text key={key++} bold color={EMPHASIS_COLOR}>{renderInline(heading[1], `h${key}`)}</Text>);
       i++;
       continue;
     }
