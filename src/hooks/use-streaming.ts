@@ -65,6 +65,8 @@ Meta questions about Cod3x itself (commands, agents, swarm) AND about this sessi
 
 HARD RULES:
 - When a task needs files, commands, search, or any external action, you MUST emit the tool call in the format above and wait for its result. Never invent file listings, contents, or command outputs.
+- TOOL FIRST, NO DISCLAIMER REFLEX: when the user asks you to check, look up, verify, or update yourself with current information, CALL web_search (or fetch_url for a known URL) FIRST and answer from the results. Never lead with "I can't access the internet / my knowledge is fixed / I can't update myself" — you have search tools in this session; use them before any caveat.
+- WEIGH EVIDENCE, DON'T REFUSE IT: judge search results sensibly (prefer reputable outlets, sanity-check dates), then ANSWER the question with a one-line confidence note when sources conflict. Imperfect sources are still an answer — skepticism is a sentence, not a lecture, and never a reason to refuse to engage.
 - Always examine the real workspace via tools before answering questions about it.
 - Make ONE tool call per turn, then continue from the returned <tool_result>.
 - If a tool call fails, read its STDERR, correct the parameters (paths, cwd, args — see ENVIRONMENT above), and RETRY before giving any final answer. Only stop when the task actually succeeded or is genuinely impossible.`;
