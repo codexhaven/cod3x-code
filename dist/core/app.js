@@ -43,12 +43,16 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     // + optional picker/form boxes). ChatInterface subtracts this from the
     // terminal height to budget message lines, so the whole frame never
     // exceeds the terminal height and Ink doesn't scroll/shake on redraw.
-    const BANNER_ROWS = 3;
+    // The banner slot (3 rows, kept reserved after the greeting fades so
+    // the frame doesn't jump) collapses while a picker/form is open, giving
+    // the selector those rows instead of pushing it off-screen.
+    const showBannerSlot = !picker && !providerForm;
+    const BANNER_ROWS = showBannerSlot ? 3 : 0;
     const STATUS_ROWS = 3;
     const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
     // Picker window shrinks on short terminals so header+picker+composer
     // never exceed the screen height (previously the header scrolled off).
-    const pickerWin = Math.max(3, Math.min(10, termHeight - headerRowCount(termWidth) - BANNER_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2));
+    const pickerWin = Math.max(1, Math.min(10, termHeight - headerRowCount(termWidth) - BANNER_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2));
     const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
     const formRows = providerForm ? 7 : 0;
     const chromeRows = headerRowCount(termWidth) + BANNER_ROWS + STATUS_ROWS + pickerRows + formRows;
@@ -535,12 +539,15 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
         }
     }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels]);
-    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBanner ? (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })) : (
+    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBannerSlot && (showBanner ? (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })) : (
             // Keep the banner's 3 rows reserved after it fades so the frame
             // doesn't jump/shift when the greeting disappears.
-            _jsx(Box, { height: BANNER_ROWS })), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
+            _jsx(Box, { height: 3 }))), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
-                        const winStart = Math.max(0, Math.min(picker.index - 4, Math.max(0, picker.items.length - winSize)));
+                        // Keep the highlighted item inside the window: centre it when
+                        // possible (the old fixed "-4" offset assumed a 10-item window
+                        // and let the selection scroll out of view on small windows).
+                        const winStart = Math.max(0, Math.min(picker.index - Math.floor(winSize / 2), Math.max(0, picker.items.length - winSize)));
                         return picker.items.slice(winStart, winStart + winSize).map((item, vi) => {
                             const i = winStart + vi;
                             return (_jsxs(Text, { color: i === picker.index ? 'green' : 'gray', children: [i === picker.index ? '❯ ' : '  ', item === '__add__' ? '+ Add custom provider…' : fitText(item, Math.max(8, termWidth - 8)), (picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''] }, item));

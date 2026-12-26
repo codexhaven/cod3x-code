@@ -81,13 +81,17 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   // + optional picker/form boxes). ChatInterface subtracts this from the
   // terminal height to budget message lines, so the whole frame never
   // exceeds the terminal height and Ink doesn't scroll/shake on redraw.
-  const BANNER_ROWS = 3;
+  // The banner slot (3 rows, kept reserved after the greeting fades so
+  // the frame doesn't jump) collapses while a picker/form is open, giving
+  // the selector those rows instead of pushing it off-screen.
+  const showBannerSlot = !picker && !providerForm;
+  const BANNER_ROWS = showBannerSlot ? 3 : 0;
   const STATUS_ROWS = 3;
   const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
   // Picker window shrinks on short terminals so header+picker+composer
   // never exceed the screen height (previously the header scrolled off).
   const pickerWin = Math.max(
-    3,
+    1,
     Math.min(10, termHeight - headerRowCount(termWidth) - BANNER_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2),
   );
   const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
@@ -616,7 +620,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         mode={mode}
       />
 
-      {showBanner ? (
+      {showBannerSlot && (showBanner ? (
         <Box justifyContent="center" paddingY={1}>
           <Text color="green">
             Cod3x Code v4.0 by CodexHaven — Type /help for commands
@@ -625,8 +629,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       ) : (
         // Keep the banner's 3 rows reserved after it fades so the frame
         // doesn't jump/shift when the greeting disappears.
-        <Box height={BANNER_ROWS} />
-      )}
+        <Box height={3} />
+      ))}
 
       <Box flexDirection="column" flexGrow={1}>
         <ChatInterface
@@ -649,7 +653,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           </Text>
           {(() => {
             const winSize = pickerWin;
-            const winStart = Math.max(0, Math.min(picker.index - 4, Math.max(0, picker.items.length - winSize)));
+            // Keep the highlighted item inside the window: centre it when
+            // possible (the old fixed "-4" offset assumed a 10-item window
+            // and let the selection scroll out of view on small windows).
+            const winStart = Math.max(
+              0,
+              Math.min(picker.index - Math.floor(winSize / 2), Math.max(0, picker.items.length - winSize)),
+            );
             return picker.items.slice(winStart, winStart + winSize).map((item, vi) => {
               const i = winStart + vi;
               return (
