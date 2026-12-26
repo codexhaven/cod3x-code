@@ -8,6 +8,12 @@
  * ═══════════════════════════════════════════════════════════════
  */
 import { TaskGraph, Logger, LLMProvider } from '@codex-types/index';
+export interface IntentBrief {
+    subject: string;
+    intent: string;
+    target: string;
+    success: string;
+}
 export declare class TaskDecomposer {
     private logger;
     private llm;
@@ -15,6 +21,14 @@ export declare class TaskDecomposer {
     /**
      * Decompose a complex objective into subtasks
      */
+    /**
+     * Stage 1 — capture what the user actually means BEFORE planning.
+     * Requests may be abbreviated, typo'd or conversational ("do self
+     * evalu", "summarize this ~palscity"); pronouns like "you" refer to
+     * Cod3x Code itself unless clearly otherwise. Without this stage the
+     * planner literal-reads surface words and plans for the wrong subject.
+     */
+    understand(objective: string, context?: string): Promise<IntentBrief>;
     decompose(objective: string, context?: string): Promise<TaskGraph>;
     /**
      * Parse LLM decomposition response

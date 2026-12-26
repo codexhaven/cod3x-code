@@ -7,6 +7,7 @@
  * for swarm execution with dependency analysis
  * ═══════════════════════════════════════════════════════════════
  */
+import { homedir } from 'os';
 export class TaskDecomposer {
     logger;
     llm;
@@ -17,12 +18,61 @@ export class TaskDecomposer {
     /**
      * Decompose a complex objective into subtasks
      */
+    /**
+     * Stage 1 — capture what the user actually means BEFORE planning.
+     * Requests may be abbreviated, typo'd or conversational ("do self
+     * evalu", "summarize this ~palscity"); pronouns like "you" refer to
+     * Cod3x Code itself unless clearly otherwise. Without this stage the
+     * planner literal-reads surface words and plans for the wrong subject.
+     */
+    async understand(objective, context) {
+        const fallback = { subject: objective, intent: 'other', target: '', success: '' };
+        try {
+            const response = await this.llm.chat([
+                {
+                    role: 'system',
+                    content: 'You interpret user requests for a coding agent swarm. Read the request, infer the full intent (expand abbreviations/typos, resolve pronouns: "you" means the Cod3x Code app itself unless clearly otherwise), and output ONLY these four lines:\nSUBJECT: <exact project/path/topic the request is about>\nINTENT: <summarize|evaluate|build|fix|research|explain|other>\nTARGET: <exact path or URL to work on, or "this app (Cod3x Code)"; use the environment facts>\nSUCCESS: <what a complete answer must contain>\nCRITICAL disambiguation: if the request mentions another tool used TO MODIFY this app ("using opencode to edit you"), that tool is NOT the subject — the subject is still Cod3x Code itself. "Self-evaluation" of "you" always means evaluate Cod3x Code. Example: "i have been using opencode to edit you can you do self evalu" -> SUBJECT: Cod3x Code itself (self-evaluation); INTENT: evaluate; TARGET: this app (Cod3x Code).',
+                },
+                {
+                    role: 'user',
+                    content: `Request: ${objective}\n${context ? `Context: ${context}\n` : ''}Environment: working directory ${process.cwd()}, home ${homedir()}${process.platform === 'android' ? ' (Termux/Android: there is NO /home)' : ''}.`,
+                },
+            ]);
+            const grab = (label) => response.match(new RegExp(`${label}:\\s*(.+)`, 'i'))?.[1]?.trim() || '';
+            const brief = {
+                subject: grab('SUBJECT') || fallback.subject,
+                intent: grab('INTENT') || fallback.intent,
+                target: grab('TARGET'),
+                success: grab('SUCCESS'),
+            };
+            // Deterministic guard for the observed misread: a "self-evaluation"
+            // request whose captured subject/target is some other tool or the
+            // bare cwd is about Cod3x itself — correct it before planning.
+            if (/self[-\s]?evalu/i.test(objective) && !/cod3x|itself|this app/i.test(`${brief.subject} ${brief.target}`)) {
+                brief.subject = 'Cod3x Code itself (self-evaluation)';
+                brief.intent = 'evaluate';
+                brief.target = 'this app (Cod3x Code)';
+                if (!brief.success)
+                    brief.success = 'evidence-backed self-evaluation report on Cod3x Code itself';
+            }
+            this.logger.info('Intent captured', { ...brief, objective: objective.slice(0, 80) });
+            return brief;
+        }
+        catch (error) {
+            this.logger.warn('Intent capture failed, proceeding with raw objective', { error: error.message });
+            return fallback;
+        }
+    }
     async decompose(objective, context) {
         this.logger.info('Decomposing objective', { objective: objective.slice(0, 100) });
+        // Stage 1: understand the message. Stage 2: plan against the intent.
+        const intent = await this.understand(objective, context);
+        const intentBlock = `INTENT BRIEF (from understanding the request first):\n- Subject: ${intent.subject}\n- Intent: ${intent.intent}\n- Target: ${intent.target || '(infer from objective)'}\n- Success looks like: ${intent.success || '(complete, evidence-backed answer)'}\nPlan ONLY subtasks that serve this intent and this exact subject/target. If the target is a local path, subtasks must inspect that path. If the subject is Cod3x itself, subtasks must locate and inspect the Cod3x codebase — never a different project.`;
         // Use LLM to decompose the task
         const prompt = `Decompose the following coding task into specific subtasks that can be executed in parallel where possible.
 
 Objective: ${objective}
+${intentBlock}
 ${context ? `Context: ${context}` : ''}
 
 Analyze the task and break it down into 2-8 specific subtasks. For each subtask:
@@ -57,11 +107,15 @@ Output ONLY the TASK blocks, nothing else. If the objective names a remote repos
                 { role: 'system', content: 'You are a task decomposition expert. Break down complex coding tasks into clear, executable subtasks.' },
                 { role: 'user', content: prompt },
             ]);
-            return this.parseDecomposition(response, objective);
+            const graph = this.parseDecomposition(response, objective);
+            graph.intent = intent;
+            return graph;
         }
         catch (error) {
             this.logger.warn('LLM decomposition failed, using heuristic', { error: error.message });
-            return this.heuristicDecompose(objective);
+            const graph = this.heuristicDecompose(objective);
+            graph.intent = intent;
+            return graph;
         }
     }
     /**
@@ -79,7 +133,9 @@ Output ONLY the TASK blocks, nothing else. If the objective names a remote repos
         while ((match = taskRegex.exec(response)) !== null) {
             const taskNum = parseInt(match[1]);
             const block = match[0];
-            const description = match[2].trim();
+            const description = match[2].trim().split('\n')
+                .filter((l) => !/^(PRIORITY|DEPENDS|AGENT):/i.test(l.trim()))
+                .join(' ').replace(/\s+/g, ' ').trim() || match[2].trim();
             const priority = (block.match(priorityRegex)?.[1] || 'medium').toLowerCase();
             const dependsStr = block.match(dependsRegex)?.[1] || 'none';
             const agent = block.match(agentRegex)?.[1] || 'code-generator';
@@ -145,6 +201,10 @@ Output ONLY the TASK blocks, nothing else. If the objective names a remote repos
         else if (lower.includes('summar') || lower.includes('explain') || lower.includes('research') || lower.includes('overview') || lower.includes('describe') || lower.includes('what is')) {
             nodes.push({ id: 'subtask-1', task: { id: 'subtask-1', description: `Gather primary sources for: ${objective} (repo metadata/README via web_search or fetch_url, or local files if a local path is named)`, priority: 'high', dependencies: [] }, status: 'pending' }, { id: 'subtask-2', task: { id: 'subtask-2', description: `Map structure and key components for: ${objective} (file tree, entry points, config, main modules)`, priority: 'high', dependencies: [] }, status: 'pending' }, { id: 'subtask-3', task: { id: 'subtask-3', description: `Extract purpose, stack, key features, and how to run/use: ${objective}`, priority: 'medium', dependencies: ['subtask-1', 'subtask-2'] }, status: 'pending' });
             edges.push({ from: 'subtask-1', to: 'subtask-3', type: 'depends_on' }, { from: 'subtask-2', to: 'subtask-3', type: 'depends_on' });
+        }
+        else if (lower.includes('evaluat')) {
+            nodes.push({ id: 'subtask-1', task: { id: 'subtask-1', description: `Locate and verify the exact subject codebase for: ${objective} (check working directory and home; if the subject is this app itself, find the cod3x-code directory)`, priority: 'high', dependencies: [] }, status: 'pending' }, { id: 'subtask-2', task: { id: 'subtask-2', description: `Inventory structure, entry points, tests and recent git activity for: ${objective}`, priority: 'high', dependencies: ['subtask-1'] }, status: 'pending' }, { id: 'subtask-3', task: { id: 'subtask-3', description: `Assess quality: run available tests/build checks and note failures or gaps for: ${objective}`, priority: 'medium', dependencies: ['subtask-1'] }, status: 'pending' }, { id: 'subtask-4', task: { id: 'subtask-4', description: `Write the evaluation report with evidence (paths, counts, test results) for: ${objective}`, priority: 'medium', dependencies: ['subtask-2', 'subtask-3'] }, status: 'pending' });
+            edges.push({ from: 'subtask-1', to: 'subtask-2', type: 'depends_on' }, { from: 'subtask-1', to: 'subtask-3', type: 'depends_on' }, { from: 'subtask-2', to: 'subtask-4', type: 'depends_on' }, { from: 'subtask-3', to: 'subtask-4', type: 'depends_on' });
         }
         else {
             // Generic single-task fallback

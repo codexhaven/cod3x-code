@@ -362,6 +362,13 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
         this.progressCb?.(`Swarm: decomposing “${objective.slice(0, 60)}”`);
         // Decompose into subtasks
         const graph = await this.decomposer.decompose(objective, context);
+        const intent = graph.intent;
+        if (intent?.subject) {
+            this.progressCb?.(`Swarm: understood — ${String(intent.subject).slice(0, 60)} (${intent.intent || 'task'})`);
+            for (const n of graph.nodes) {
+                n.task.context = `Intent — Subject: ${intent.subject}; Intent: ${intent.intent}; Target: ${intent.target || 'n/a'}; Success: ${intent.success || 'complete evidence-backed answer'}.\n${n.task.context || ''}`.trim();
+            }
+        }
         this.progressCb?.(`Swarm plan (${graph.nodes.length} tasks): ${graph.nodes.map(n => n.task.description.slice(0, 45)).join(' · ').slice(0, 200)}`);
         // Register agents with swarm
         this.swarmEngine.registerAgents(Array.from(this.agents.values()));
@@ -385,7 +392,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
                     role: 'system',
                     content: 'You are the synthesis lead for a Cod3x swarm. Merge the specialist agents\' findings into ONE thorough, well-structured final answer to the objective. Be specific: name files, paths, URLs, commands and concrete findings from the outputs. Cover every subtask, resolve overlaps/contradictions, and drop tool syntax/assistant chatter. For research/summarize objectives structure it as: what it is, structure/stack, key features/code, how to run/use it — using only evidence present in the outputs; flag gaps instead of inventing. FIRST verify the outputs are about the objective\'s named subject (path/repo/topic): if agents explored a different project or directory than the objective names, lead by saying so explicitly and answering only from outputs that match the objective — never present the wrong subject\'s details as the answer.',
                 },
-                { role: 'user', content: `Objective: ${objective}\n\nAgent outputs:\n${outputs.slice(0, 12000)}` },
+                { role: 'user', content: `Objective: ${objective}${intent?.subject ? `\nIntent: subject=${intent.subject}; target=${intent.target || 'n/a'}; success=${intent.success || 'n/a'}` : ''}\n\nAgent outputs:\n${outputs.slice(0, 12000)}` },
             ]);
             const cleaned = (synth || '').replace(/<plan>([\s\S]*?)<\/plan>/gi, '$1').trim();
             if (cleaned.length > 80)

@@ -120,6 +120,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         `- Working directory: ${process.cwd()} (relative tool paths resolve here)`,
         `- Home directory: ${platform.homeDir}`,
         `- Platform: ${platform.type} (shell: ${platform.shell})`,
+        '- Pronouns: "you" means Cod3x Code (this app) unless clearly otherwise; "self-evaluation/audit of you" means evaluating this app\'s own codebase (find it under Home — usually ~/cod3x-code — if the working directory differs).',
         ...(platform.type === 'termux'
             ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like "."']
             : []),
