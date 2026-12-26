@@ -306,3 +306,16 @@ describe('central agent dispatch (run_agent / run_swarm)', () => {
     expect(orch.calls[0]).toEqual({ kind: 'swarm', objective: 'Build an API', context: 'prior chat' });
   });
 });
+
+describe('git_log directory path', () => {
+  it('logs the repo at a directory path even from a non-repo cwd', async () => {
+    const { definition: gitLog } = await import('../src/tools/git/log');
+    const os = await import('os');
+    const res = await gitLog.handler(
+      { path: process.cwd(), limit: 3 },
+      { cwd: os.homedir() } as any,
+    );
+    expect(res.success).toBe(true);
+    expect(String(res.output)).not.toContain('not a git repository');
+  });
+});

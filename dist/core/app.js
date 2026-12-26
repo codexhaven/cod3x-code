@@ -56,6 +56,8 @@ function stripToolMarkup(text) {
     s = s.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
     // Orphan params (tool tag missing/malformed) must not leak into chat.
     s = s.replace(/<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
+    // Stray closing/opening tool tags alone must not leak either.
+    s = s.replace(/<\/?cod3x-(?:tool|params)>/g, '');
     // Models sometimes echo the previous turn's injected blocks back —
     // never display them as chat text.
     s = s.replace(/<tool_result>[\s\S]*?(?:<\/tool_result>|$)/g, '');
@@ -99,7 +101,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     // exceeds the terminal height and Ink doesn't scroll/shake on redraw.
     const TAB_ROWS = 1;
     const STATUS_ROWS = 3;
-    const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
+    const composerRowsTotal = inputRowsForHeight(termHeight) + 1; // + hint line (no composer borders)
     // Picker window shrinks on short terminals so tabs+picker+composer
     // never exceed the screen height.
     const pickerWin = Math.max(1, Math.min(10, termHeight - TAB_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2));
@@ -497,8 +499,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     // (log showed a 22k narration carried into each next turn).
                     const narration = stripToolMarkup(response).trim();
                     const narrationShort = narration.length > 600 ? narration.slice(0, 600) + '…' : narration;
-                    if (narrationShort)
-                        sendMessage(narrationShort, 'assistant');
+                    // Masked cooking: pre-tool narration ("I'll inspect...") is NOT
+                    // posted to the chat — the human eye should only see tool
+                    // activity (counter/failures) and the final answer. The
+                    // narration still goes back to the model via contBase.
                     const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolMatch[0]}`;
                     let toolNameForMsg = toolMatch[1].trim();
                     let toolParamsForMsg = toolMatch[2].trim().slice(0, 120);

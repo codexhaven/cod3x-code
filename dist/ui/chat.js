@@ -200,38 +200,45 @@ function tokenizeChunk(text) {
     }
     return { tokens, rest };
 }
-/** Approx rendered line count of text hard-wrapped at `width` columns. */
+/** Approx rendered line count of text wrapped at `width` columns. */
 function wrappedLineCount(text, width) {
+    return wrapLines(text, Math.max(1, width)).length;
+}
+/** Word-aware wrap of one logical line: break at spaces (overflow flows
+ *  to the next line intact); hard-break only overlong words. */
+function wrapParagraph(line, width) {
+    if (!line)
+        return [''];
     const w = Math.max(1, width);
-    return text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / w)), 0);
+    const out = [];
+    let rest = line;
+    while (rest.length > w) {
+        const cut = rest.lastIndexOf(' ', w);
+        if (cut > 0) {
+            out.push(rest.slice(0, cut));
+            rest = rest.slice(cut + 1);
+        }
+        else {
+            out.push(rest.slice(0, w));
+            rest = rest.slice(w);
+        }
+    }
+    out.push(rest);
+    return out;
 }
 /** Last `maxLines` wrapped lines of `text` — used to clip one oversized
  *  message so the frame can never exceed the terminal height. */
 function tailWrappedLines(text, width, maxLines) {
-    const w = Math.max(1, width);
     const lines = [];
-    for (const para of text.split('\n')) {
-        if (para.length === 0) {
-            lines.push('');
-            continue;
-        }
-        for (let i = 0; i < para.length; i += w)
-            lines.push(para.slice(i, i + w));
-    }
+    for (const para of text.split('\n'))
+        lines.push(...wrapParagraph(para, width));
     return lines.slice(-Math.max(1, maxLines)).join('\n');
 }
-/** Hard-wrap text to display lines of at most `width` columns. */
+/** Wrap text to display lines of at most `width` columns (word-aware). */
 function wrapLines(text, width) {
-    const w = Math.max(1, width);
     const lines = [];
-    for (const para of text.split('\n')) {
-        if (para.length === 0) {
-            lines.push('');
-            continue;
-        }
-        for (let i = 0; i < para.length; i += w)
-            lines.push(para.slice(i, i + w));
-    }
+    for (const para of text.split('\n'))
+        lines.push(...wrapParagraph(para, width));
     return lines.length ? lines : [''];
 }
 export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, }) => {
@@ -306,15 +313,15 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // composer height + a line budget for messages = remaining rows.
     // paletteOpen/suggestions here are render-state; the ref-state handler
     // below keeps editing correct regardless.
-    const composerRows = INPUT_ROWS + 2 + 1; // box borders + hint line
+    const composerRows = INPUT_ROWS + 1; // hint line only (no composer box borders)
     // Live streaming bubble: cap its display to the tail so a long answer
     // can never push the frame past the terminal height mid-stream.
     const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 4) - composerRows - 6);
     const streamDisplayText = streamingText
-        ? tailWrappedLines(streamingText, Math.max(10, termWidth - 4), streamCapLines)
+        ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
         : '';
     const streamBubbleLines = streamDisplayText
-        ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
+        ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 8))
         : 0;
     // Expanded masked-step details occupy real rows in the budget.
     const detailsCap = Math.max(2, Math.floor(Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - 6) / 2));
@@ -340,7 +347,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // Flatten the complete transcript to display lines and window it.
     // Nothing is elided or dropped: PgUp/PgDn moves the viewport,
     // new messages snap back to the tail (follow mode).
-    const msgWrapWidth = Math.max(10, termWidth - 4);
+    const msgWrapWidth = Math.max(10, termWidth - 8); // bubble padding (4) + margin so overflow wraps instead of clipping
     const allLines = [];
     messages.forEach((m, idx) => {
         for (const ln of wrapLines(m.content, msgWrapWidth))
@@ -737,7 +744,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenLinesAbove > 0 && (_jsx(Text, { dimColor: true, children: fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth)) })), visibleMessages.map((msg, idx) => (_jsxs(React.Fragment, { children: [_jsx(MessageBubble, { message: msg, config: config }), idx === summaryIdx && displayDetails.map((d, di) => (_jsx(Box, { paddingX: 2, children: _jsx(Text, { dimColor: true, children: fitText('  ' + d, Math.max(8, termWidth - 6)) }) }, di)))] }, idx))), streamDisplayText && (_jsx(MessageBubble, { message: { role: 'assistant', content: streamDisplayText }, config: config })), activityText && (_jsx(Box, { paddingX: 2, children: _jsx(Text, { dimColor: true, children: activityText }) })), isThinking && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }) })), isStreaming && !streamDisplayText && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsx(Text, { color: "cyan", children: "Streaming..." }) })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
                         const gi = paletteStart + i;
                         return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));
-                    }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { borderStyle: "single", borderColor: "cyan", paddingX: 1, flexDirection: "column", height: INPUT_ROWS + 2, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [isThinking ? '...' : '>', " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText('Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
+                    }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { paddingX: 1, flexDirection: "column", height: INPUT_ROWS, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [isThinking ? '...' : '>', " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText('Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
                     const row = visibleRows[vi];
                     if (!row)
                         return _jsx(Text, { children: " " }, vi);

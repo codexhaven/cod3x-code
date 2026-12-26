@@ -159,32 +159,44 @@ function tokenizeChunk(text: string): { tokens: { raw: string; key: ParsedKey }[
   return { tokens, rest };
 }
 
-/** Approx rendered line count of text hard-wrapped at `width` columns. */
+/** Approx rendered line count of text wrapped at `width` columns. */
 function wrappedLineCount(text: string, width: number): number {
+  return wrapLines(text, Math.max(1, width)).length;
+}
+
+/** Word-aware wrap of one logical line: break at spaces (overflow flows
+ *  to the next line intact); hard-break only overlong words. */
+function wrapParagraph(line: string, width: number): string[] {
+  if (!line) return [''];
   const w = Math.max(1, width);
-  return text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / w)), 0);
+  const out: string[] = [];
+  let rest = line;
+  while (rest.length > w) {
+    const cut = rest.lastIndexOf(' ', w);
+    if (cut > 0) {
+      out.push(rest.slice(0, cut));
+      rest = rest.slice(cut + 1);
+    } else {
+      out.push(rest.slice(0, w));
+      rest = rest.slice(w);
+    }
+  }
+  out.push(rest);
+  return out;
 }
 
 /** Last `maxLines` wrapped lines of `text` — used to clip one oversized
  *  message so the frame can never exceed the terminal height. */
 function tailWrappedLines(text: string, width: number, maxLines: number): string {
-  const w = Math.max(1, width);
   const lines: string[] = [];
-  for (const para of text.split('\n')) {
-    if (para.length === 0) { lines.push(''); continue; }
-    for (let i = 0; i < para.length; i += w) lines.push(para.slice(i, i + w));
-  }
+  for (const para of text.split('\n')) lines.push(...wrapParagraph(para, width));
   return lines.slice(-Math.max(1, maxLines)).join('\n');
 }
 
-/** Hard-wrap text to display lines of at most `width` columns. */
+/** Wrap text to display lines of at most `width` columns (word-aware). */
 function wrapLines(text: string, width: number): string[] {
-  const w = Math.max(1, width);
   const lines: string[] = [];
-  for (const para of text.split('\n')) {
-    if (para.length === 0) { lines.push(''); continue; }
-    for (let i = 0; i < para.length; i += w) lines.push(para.slice(i, i + w));
-  }
+  for (const para of text.split('\n')) lines.push(...wrapParagraph(para, width));
   return lines.length ? lines : [''];
 }
 
@@ -276,15 +288,15 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // composer height + a line budget for messages = remaining rows.
   // paletteOpen/suggestions here are render-state; the ref-state handler
   // below keeps editing correct regardless.
-  const composerRows = INPUT_ROWS + 2 + 1; // box borders + hint line
+  const composerRows = INPUT_ROWS + 1; // hint line only (no composer box borders)
   // Live streaming bubble: cap its display to the tail so a long answer
   // can never push the frame past the terminal height mid-stream.
   const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 4) - composerRows - 6);
   const streamDisplayText = streamingText
-    ? tailWrappedLines(streamingText, Math.max(10, termWidth - 4), streamCapLines)
+    ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
     : '';
   const streamBubbleLines = streamDisplayText
-    ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
+    ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 8))
     : 0;
   // Expanded masked-step details occupy real rows in the budget.
   const detailsCap = Math.max(2, Math.floor(Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - 6) / 2));
@@ -313,7 +325,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // Flatten the complete transcript to display lines and window it.
   // Nothing is elided or dropped: PgUp/PgDn moves the viewport,
   // new messages snap back to the tail (follow mode).
-  const msgWrapWidth = Math.max(10, termWidth - 4);
+  const msgWrapWidth = Math.max(10, termWidth - 8); // bubble padding (4) + margin so overflow wraps instead of clipping
   const allLines: { text: string; role: ChatMessage['role']; msgIdx: number }[] = [];
   messages.forEach((m, idx) => {
     for (const ln of wrapLines(m.content, msgWrapWidth)) allLines.push({ text: ln, role: m.role, msgIdx: idx });
@@ -723,9 +735,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         </Box>
       )}
 
-      {/* Multi-line Input — fixed height (INPUT_ROWS content rows + borders).
-          Extra lines scroll inside the box; the box never grows/shrinks. */}
-      <Box borderStyle="single" borderColor="cyan" paddingX={1} flexDirection="column" height={INPUT_ROWS + 2}>
+      {/* Multi-line Input — fixed height (INPUT_ROWS content rows, no box
+          borders). Extra lines scroll inside; the area never grows/shrinks. */}
+      <Box paddingX={1} flexDirection="column" height={INPUT_ROWS}>
         {input === '' ? (
           <>
             <Text>

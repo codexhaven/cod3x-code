@@ -1,5 +1,6 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execSync } from 'child_process';
+import { existsSync, statSync } from 'fs';
 
 export const definition: ToolDefinition = {
   name: 'git_diff',
@@ -9,12 +10,12 @@ export const definition: ToolDefinition = {
   parameters: [
     { name: 'from', type: 'string', description: 'From commit/branch', required: false },
     { name: 'to', type: 'string', description: 'To commit/branch', required: false },
-    { name: 'path', type: 'string', description: 'Specific file path', required: false },
+    { name: 'path', type: 'string', description: 'Repo directory to diff in, or specific file path', required: false },
     { name: 'stat', type: 'boolean', description: 'Show stat only', required: false },
   ],
   handler: async (params, context): Promise<any> => {
     try {
-      const cwd = context.cwd;
+      let cwd = context.cwd;
       const from = params.from as string | undefined;
       const to = params.to as string | undefined;
       const filePath = params.path as string | undefined;
@@ -24,7 +25,12 @@ export const definition: ToolDefinition = {
       if (from) cmd += ` ${from}`;
       if (to) cmd += ` ${to}`;
       if (stat) cmd += ' --stat';
-      if (filePath) cmd += ` -- "${filePath}"`;
+      // Directory path = repo to diff in (see git_log); file path = pathspec.
+      if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
+        cwd = filePath;
+      } else if (filePath) {
+        cmd += ` -- "${filePath}"`;
+      }
 
       const output = execSync(cmd, { cwd, encoding: 'utf-8' }).trim();
       return { success: true, output: output || 'No differences' };

@@ -1,4 +1,5 @@
 import { execSync } from 'child_process';
+import { existsSync, statSync } from 'fs';
 export const definition = {
     name: 'git_diff',
     description: 'Show differences between commits, branches, or working tree',
@@ -7,12 +8,12 @@ export const definition = {
     parameters: [
         { name: 'from', type: 'string', description: 'From commit/branch', required: false },
         { name: 'to', type: 'string', description: 'To commit/branch', required: false },
-        { name: 'path', type: 'string', description: 'Specific file path', required: false },
+        { name: 'path', type: 'string', description: 'Repo directory to diff in, or specific file path', required: false },
         { name: 'stat', type: 'boolean', description: 'Show stat only', required: false },
     ],
     handler: async (params, context) => {
         try {
-            const cwd = context.cwd;
+            let cwd = context.cwd;
             const from = params.from;
             const to = params.to;
             const filePath = params.path;
@@ -24,8 +25,13 @@ export const definition = {
                 cmd += ` ${to}`;
             if (stat)
                 cmd += ' --stat';
-            if (filePath)
+            // Directory path = repo to diff in (see git_log); file path = pathspec.
+            if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
+                cwd = filePath;
+            }
+            else if (filePath) {
                 cmd += ` -- "${filePath}"`;
+            }
             const output = execSync(cmd, { cwd, encoding: 'utf-8' }).trim();
             return { success: true, output: output || 'No differences' };
         }

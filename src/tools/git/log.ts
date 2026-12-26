@@ -1,5 +1,6 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execSync } from 'child_process';
+import { existsSync, statSync } from 'fs';
 
 export const definition: ToolDefinition = {
   name: 'git_log',
@@ -8,13 +9,13 @@ export const definition: ToolDefinition = {
   requiresApproval: false,
   parameters: [
     { name: 'limit', type: 'number', description: 'Number of commits', required: false, default: 20 },
-    { name: 'path', type: 'string', description: 'Filter by path', required: false },
+    { name: 'path', type: 'string', description: 'Repo directory to log, or file path to filter by', required: false },
     { name: 'author', type: 'string', description: 'Filter by author', required: false },
     { name: 'since', type: 'string', description: 'Commits since date', required: false },
   ],
   handler: async (params, context): Promise<any> => {
     try {
-      const cwd = context.cwd;
+      let cwd = context.cwd;
       const limit = (params.limit as number) || 20;
       const filePath = params.path as string | undefined;
       const author = params.author as string | undefined;
@@ -23,7 +24,13 @@ export const definition: ToolDefinition = {
       let cmd = `git log --oneline -n ${limit}`;
       if (author) cmd += ` --author="${author}"`;
       if (since) cmd += ` --since="${since}"`;
-      if (filePath) cmd += ` -- "${filePath}"`;
+      // A directory path is the REPO to log (run there) — passing it as a
+      // pathspec from a non-repo cwd dies with "not a git repository".
+      if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
+        cwd = filePath;
+      } else if (filePath) {
+        cmd += ` -- "${filePath}"`;
+      }
 
       const output = execSync(cmd, { cwd, encoding: 'utf-8' }).trim();
       return { success: true, output: output || 'No commits found' };

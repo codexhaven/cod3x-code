@@ -1,4 +1,5 @@
 import { execSync } from 'child_process';
+import { existsSync, statSync } from 'fs';
 export const definition = {
     name: 'git_log',
     description: 'Show commit history with filtering options',
@@ -6,13 +7,13 @@ export const definition = {
     requiresApproval: false,
     parameters: [
         { name: 'limit', type: 'number', description: 'Number of commits', required: false, default: 20 },
-        { name: 'path', type: 'string', description: 'Filter by path', required: false },
+        { name: 'path', type: 'string', description: 'Repo directory to log, or file path to filter by', required: false },
         { name: 'author', type: 'string', description: 'Filter by author', required: false },
         { name: 'since', type: 'string', description: 'Commits since date', required: false },
     ],
     handler: async (params, context) => {
         try {
-            const cwd = context.cwd;
+            let cwd = context.cwd;
             const limit = params.limit || 20;
             const filePath = params.path;
             const author = params.author;
@@ -22,8 +23,14 @@ export const definition = {
                 cmd += ` --author="${author}"`;
             if (since)
                 cmd += ` --since="${since}"`;
-            if (filePath)
+            // A directory path is the REPO to log (run there) — passing it as a
+            // pathspec from a non-repo cwd dies with "not a git repository".
+            if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
+                cwd = filePath;
+            }
+            else if (filePath) {
                 cmd += ` -- "${filePath}"`;
+            }
             const output = execSync(cmd, { cwd, encoding: 'utf-8' }).trim();
             return { success: true, output: output || 'No commits found' };
         }
