@@ -28,6 +28,14 @@ function applyTheme(config, name) {
     Object.assign(config.ui.colors, THEMES[name]);
     config._themeName = name;
 }
+/** Remove tool-call markup (complete or partial) from model text for display. */
+function stripToolMarkup(text) {
+    let s = text.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
+    const idx = s.indexOf('<cod3x-tool>');
+    if (idx >= 0)
+        s = s.slice(0, idx);
+    return s.trimEnd();
+}
 export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
@@ -37,6 +45,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const [isThinking, setIsThinking] = useState(false);
     const [statusMessage, setStatusMessage] = useState('Ready');
     const [showBanner, setShowBanner] = useState(true);
+    const [streamingText, setStreamingText] = useState('');
     const [picker, setPicker] = useState(null);
     const [providerForm, setProviderForm] = useState(null);
     // Rows occupied outside ChatInterface (header + banner slot + status bar
@@ -47,7 +56,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     // the frame doesn't jump) collapses while a picker/form is open, giving
     // the selector those rows instead of pushing it off-screen.
     const showBannerSlot = !picker && !providerForm;
-    const BANNER_ROWS = showBannerSlot ? 3 : 0;
+    const BANNER_ROWS = showBannerSlot && showBanner ? 3 : 0;
     const STATUS_ROWS = 3;
     const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
     // Picker window shrinks on short terminals so header+picker+composer
@@ -69,20 +78,27 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         llmFactory,
         platform,
     });
+    // Real tool schemas for the system prompt (names alone left the model
+    // guessing parameter names, so calls failed and it served shelf answers).
+    const toolsDoc = toolRegistry.list()
+        .map((t) => `- ${t.name}: ${(t.description || '').slice(0, 90)} | params: ${t.parameters?.map((p) => `${p.name}${p.required ? '' : '?'} (${p.type})`).join(', ') || 'none'}`)
+        .join('\n');
     const { streamResponse, isStreaming } = useStreaming({
         config,
         logger,
         llmFactory,
+        toolsDoc,
     });
     const { trail, addStep, isRecording } = useTrail({
         config,
         logger,
     });
-    // Hide banner after 3 seconds
+    // Banner stays until the first message, then its rows are reclaimed
+    // for the message area (no permanent 3-row tax, no mid-reading jump).
     useEffect(() => {
-        const timer = setTimeout(() => setShowBanner(false), 3000);
-        return () => clearTimeout(timer);
-    }, []);
+        if (messages.length > 0)
+            setShowBanner(false);
+    }, [messages.length]);
     const handleExit = useCallback(() => {
         try {
             llmFactory.cancelAll();
@@ -330,13 +346,17 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             }
             else {
                 // Main agent loop with tool calling
+                const priorHistory = messages;
                 sendMessage(content, 'user');
                 let currentPrompt = enhancedContent;
                 let finalResponse = '';
                 const MAX_TURNS = 10;
                 for (let turn = 0; turn < MAX_TURNS; turn++) {
                     setStatusMessage(`Turn ${turn + 1}/${MAX_TURNS}...`);
-                    const response = await streamResponse(currentPrompt);
+                    const response = await streamResponse(currentPrompt, priorHistory, (text) => {
+                        setStreamingText(stripToolMarkup(text));
+                    });
+                    setStreamingText('');
                     // Parse tool calls from response
                     const toolMatch = response.match(/<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/s);
                     if (!toolMatch) {
@@ -344,13 +364,23 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                             finalResponse = '__EMPTY_RESPONSE__';
                         }
                         else {
-                            finalResponse = response;
+                            const cleaned = stripToolMarkup(response);
+                            finalResponse = cleaned.trim() ? cleaned : '__EMPTY_RESPONSE__';
                         }
                         break;
                     }
+                    // Show the cook's plan/narration (text around the tool call)
+                    // instead of discarding it and serving only the final answer.
+                    const narration = stripToolMarkup(response);
+                    if (narration.trim())
+                        sendMessage(narration.trim(), 'assistant');
+                    let toolNameForMsg = toolMatch[1].trim();
+                    let toolParamsForMsg = toolMatch[2].trim().slice(0, 120);
                     try {
                         const toolName = toolMatch[1].trim();
                         const toolParams = JSON.parse(toolMatch[2].trim());
+                        toolNameForMsg = toolName;
+                        toolParamsForMsg = JSON.stringify(toolParams).slice(0, 120);
                         // Expand ~ in paths
                         if (toolParams.path && toolParams.path.startsWith('~')) {
                             toolParams.path = toolParams.path.replace('~', platform.homeDir);
@@ -362,9 +392,14 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         addStep('tool_call', `Executing ${toolName}`, { params: toolParams });
                         const result = await executeTool(toolName, toolParams);
                         currentPrompt = response + '\n<tool_result>' + (result.output || result.error || '').substring(0, 4000) + '</tool_result>\nContinue or give final answer.';
+                        // Show each executed step in chat (like OpenCode), not only
+                        // in the trail view, so the cooking is visible as it happens.
+                        const toolOut = String(result.output || result.error || 'Done').replace(/\s+/g, ' ').trim();
+                        sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ${result.success ? 'OK' : 'ERROR'}: ${toolOut.slice(0, 220)}`, 'tool');
                         addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
                     }
                     catch (e) {
+                        sendMessage(`⚙ ${toolNameForMsg}(${toolParamsForMsg}) → ERROR: ${e.message.slice(0, 220)}`, 'tool');
                         currentPrompt = response + '\n<tool_error>' + e.message + '</tool_error>\nTry again with correct parameters.';
                         addStep('error', `Tool execution error`, { error: e.message });
                     }
@@ -389,7 +424,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setIsThinking(false);
             setStatusMessage('Ready');
         }
-    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection]);
+    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection, messages]);
     const handleSlashCommand = useCallback(async (command, args) => {
         switch (command) {
             case 'exit':
@@ -551,10 +586,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
         }
     }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection]);
-    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBannerSlot && (showBanner ? (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })) : (
-            // Keep the banner's 3 rows reserved after it fades so the frame
-            // doesn't jump/shift when the greeting disappears.
-            _jsx(Box, { height: 3 }))), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
+    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBannerSlot && showBanner && (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when
                         // possible (the old fixed "-4" offset assumed a 10-item window

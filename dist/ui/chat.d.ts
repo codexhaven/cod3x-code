@@ -20,6 +20,8 @@ interface ChatInterfaceProps {
     pickerActive?: boolean;
     /** Rows used outside this component (header/banner/status/picker). */
     chromeRows?: number;
+    /** Live assistant text while streaming (tool markup already stripped). */
+    streamingText?: string;
 }
 /** Composer is always exactly this many content rows tall (plus borders),
  *  so typing more lines scrolls inside the box instead of growing it and

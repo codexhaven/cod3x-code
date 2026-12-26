@@ -25,6 +25,8 @@ interface ChatInterfaceProps {
   pickerActive?: boolean;
   /** Rows used outside this component (header/banner/status/picker). */
   chromeRows?: number;
+  /** Live assistant text while streaming (tool markup already stripped). */
+  streamingText?: string;
 }
 
 /** Composer is always exactly this many content rows tall (plus borders),
@@ -158,6 +160,31 @@ function tailWrappedLines(text: string, width: number, maxLines: number): string
   return lines.slice(-Math.max(1, maxLines)).join('\n');
 }
 
+/**
+ * Head+tail elision for one oversized message: keep the beginning (the
+ * point of the answer) and the end, with an explicit marker for the
+ * hidden middle — instead of silently showing only the tail, which
+ * read as "the page hides my messages".
+ */
+function elideMiddleLines(text: string, width: number, maxLines: number): string {
+  const max = Math.max(3, maxLines);
+  const w = Math.max(1, width);
+  const lines: string[] = [];
+  for (const para of text.split('\n')) {
+    if (para.length === 0) { lines.push(''); continue; }
+    for (let i = 0; i < para.length; i += w) lines.push(para.slice(i, i + w));
+  }
+  if (lines.length <= max) return lines.join('\n');
+  const tailCount = Math.max(1, Math.floor((max - 1) / 3));
+  const headCount = Math.max(1, max - 1 - tailCount);
+  const hidden = lines.length - headCount - tailCount;
+  return [
+    ...lines.slice(0, headCount),
+    `… (${hidden} lines hidden — full answer in session history) …`,
+    ...lines.slice(lines.length - tailCount),
+  ].join('\n');
+}
+
 type Row = { text: string; start: number };
 
 export const ChatInterface: React.FC<ChatInterfaceProps> = ({
@@ -170,6 +197,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   trail,
   pickerActive,
   chromeRows,
+  streamingText,
 }) => {
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -238,8 +266,17 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // composer height + a line budget for messages = remaining rows.
   // paletteOpen/suggestions here are render-state; the ref-state handler
   // below keeps editing correct regardless.
-  const thinkingRows = (isThinking ? 3 : 0) + (isStreaming ? 3 : 0);
   const composerRows = INPUT_ROWS + 2 + 1; // box borders + hint line
+  // Live streaming bubble: cap its display to the tail so a long answer
+  // can never push the frame past the terminal height mid-stream.
+  const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 11) - composerRows - 6);
+  const streamDisplayText = streamingText
+    ? tailWrappedLines(streamingText, Math.max(10, termWidth - 4), streamCapLines)
+    : '';
+  const streamBubbleLines = streamDisplayText
+    ? 1 + wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
+    : 0;
+  const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines;
   // Panels (palette/trail) get only the rows actually left after chrome +
   // composer; otherwise opening the palette overflows small terminals
   // and the header scrolls off (shake). paletteItems additionally bounds
@@ -256,7 +293,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     : 0;
   const messageBudget = Math.max(
     1,
-    termHeight - (chromeRows ?? 11) - composerRows - paletteRows - trailRows - thinkingRows - 4, // hidden-line + safety for pre-render log lines / estimate error
+    termHeight - (chromeRows ?? 11) - composerRows - paletteRows - trailRows - thinkingRows - 2, // hidden-line + small safety margin
   );
   const messageLineCost = (m: ChatMessage): number => {
     const w = Math.max(10, termWidth - 4);
@@ -269,11 +306,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     for (let i = messages.length - 1; i >= 0; i--) {
       const cost = messageLineCost(messages[i]);
       if (visibleMessages.length === 0 && cost > messageBudget) {
-        // Newest message alone overflows: show its tail within budget.
+        // Newest message alone overflows: head+tail with an explicit
+        // elision marker within budget (never a silent tail-only clip).
         const title = messages[i].role === 'user' || messages[i].role === 'assistant' ? 1 : 0;
         visibleMessages.unshift({
           ...messages[i],
-          content: tailWrappedLines(messages[i].content, Math.max(10, termWidth - 4), Math.max(1, messageBudget - title)),
+          content: elideMiddleLines(messages[i].content, Math.max(10, termWidth - 4), Math.max(3, messageBudget - title)),
         });
         break;
       }
@@ -562,6 +600,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         {visibleMessages.map((msg, idx) => (
           <MessageBubble key={idx} message={msg} config={config} />
         ))}
+        {streamDisplayText && (
+          <MessageBubble message={{ role: 'assistant', content: streamDisplayText }} config={config} />
+        )}
         {isThinking && (
           <Box paddingX={2} paddingY={1}>
             <Text color="yellow">
@@ -569,7 +610,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
             </Text>
           </Box>
         )}
-        {isStreaming && (
+        {isStreaming && !streamDisplayText && (
           <Box paddingX={2} paddingY={1}>
             <Text color="cyan">Streaming...</Text>
           </Box>

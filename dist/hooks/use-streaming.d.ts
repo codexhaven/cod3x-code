@@ -6,14 +6,16 @@
  * Unified streaming via LLMProviderFactory with fallback
  * ═══════════════════════════════════════════════════════════════
  */
-import { Config, Logger, LLMProviderFactory } from '@codex-types/index';
+import { Config, Logger, LLMProviderFactory, ChatMessage } from '@codex-types/index';
 interface UseStreamingOptions {
     config: Config;
     logger: Logger;
     llmFactory: LLMProviderFactory;
+    /** Tool schemas (name, description, parameter names) for the system prompt. */
+    toolsDoc?: string;
 }
-export declare function useStreaming({ config, logger, llmFactory }: UseStreamingOptions): {
-    streamResponse: (prompt: string) => Promise<string>;
+export declare function useStreaming({ config, logger, llmFactory, toolsDoc }: UseStreamingOptions): {
+    streamResponse: (prompt: string, history?: ChatMessage[], onToken?: (textSoFar: string) => void) => Promise<string>;
     isStreaming: boolean;
 };
 export default useStreaming;

@@ -14,12 +14,18 @@ interface UseStreamingOptions {
   config: Config;
   logger: Logger;
   llmFactory: LLMProviderFactory;
+  /** Tool schemas (name, description, parameter names) for the system prompt. */
+  toolsDoc?: string;
 }
 
-export function useStreaming({ config, logger, llmFactory }: UseStreamingOptions) {
+export function useStreaming({ config, logger, llmFactory, toolsDoc }: UseStreamingOptions) {
   const [isStreaming, setIsStreaming] = useState(false);
 
-  const streamResponse = useCallback(async (prompt: string): Promise<string> => {
+  const streamResponse = useCallback(async (
+    prompt: string,
+    history?: ChatMessage[],
+    onToken?: (textSoFar: string) => void,
+  ): Promise<string> => {
     setIsStreaming(true);
     logger.debug('Streaming response', { promptLength: prompt.length });
 
@@ -30,7 +36,7 @@ When you need to use a tool, format your response exactly as:
 <cod3x-tool>tool_name</cod3x-tool>
 <cod3x-params>{"param1": "value1", "param2": "value2"}</cod3x-params>
 
-Available tool categories:
+${toolsDoc ? `Available tools (name: description | params — use exactly these parameter names):\n${toolsDoc}` : `Available tool categories:
 - filesystem: read_file, write_file, edit_file, list_directory, glob_search, grep_search, find_files, copy_file, move_file, remove_file, file_stat, read_json, write_json
 - execution: bash, spawn, eval_code
 - git: git_status, git_commit, git_branch, git_diff, git_log, git_checkout, git_stash, git_merge, git_remote
@@ -39,9 +45,18 @@ Available tool categories:
 - network: fetch_url, download_file, web_search
 - browser: browse_page, scrape_content, screenshot_page, click_element, fill_form
 - debug: trail_start, trail_stop, set_breakpoint, inspect_variable, stack_trace
-- ai: think, complex_prompt, multi_step
+- ai: think, complex_prompt, multi_step`}
+
+Example (write a file, then stop and wait for its result):
+<cod3x-tool>write_file</cod3x-tool>
+<cod3x-params>{"path": "notes.txt", "content": "hello"}</cod3x-params>
 
 After receiving tool results, provide a final answer without tool tags.
+
+WORKING METHOD — act like a cook, not a librarian serving ready-made answers:
+1. PLAN: before any tool call, write 1-2 short sentences saying what you are about to do and why.
+2. EXECUTE: emit ONE tool call, wait for its <tool_result>, then continue (more calls if needed). Never claim an action succeeded without a tool result proving it; never invent listings, contents, or outputs.
+3. SERVE: when the results are in, give the final answer: what was done, with evidence (paths, counts, key outputs). Keep it paste-clean — no tool tags in the final answer.
 
 Meta questions about Cod3x itself (commands, agents, swarm): answer directly from these instructions without calling tools or listing the workspace. Swarm = an objective decomposed across the 14 specialist agents (/agents: code-generator, code-reviewer, debugger, architect, tester, documenter, git-manager, security-auditor, optimizer, browser, swarm-leader, task-decomposer, error-analyst, trail-runner) running in parallel, synthesized into one result — trigger with /swarm <task> or !swarm <task> in chat.
 
@@ -50,19 +65,34 @@ HARD RULES:
 - Always examine the real workspace via tools before answering questions about it.
 - Make ONE tool call per turn, then continue from the returned <tool_result>.`;
 
+      // Prior conversation turns give the model continuity across
+      // messages; tool/system notes are folded to 'assistant' so every
+      // provider API accepts the history shape.
+      const historyMessages: ChatMessage[] = (history || [])
+        .filter((m) => m.content && m.content.trim())
+        .slice(-12)
+        .map((m) => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, content: m.content }));
       const messages: ChatMessage[] = [
         { role: 'system', content: systemPrompt },
+        ...historyMessages,
         { role: 'user', content: prompt },
       ];
 
       let fullResponse = '';
-      
+      let lastForward = 0;
+
       const response = await llmFactory.stream(
         messages,
         (token) => {
-          // Accumulate only — never write raw tokens to stdout: Ink owns
-          // the terminal, and interleaved writes make the UI twitch/jitter.
+          // Accumulate locally; forward throttled snapshots to the UI so
+          // the answer visibly cooks instead of popping in at the end.
+          // (Never write raw tokens to stdout: Ink owns the terminal.)
           fullResponse += token;
+          const now = Date.now();
+          if (onToken && now - lastForward > 50) {
+            lastForward = now;
+            try { onToken(fullResponse); } catch { /* UI gone */ }
+          }
         },
         {
           model: config.ai.model,
@@ -75,6 +105,7 @@ HARD RULES:
       if (!fullResponse && response) {
         fullResponse = response;
       }
+      if (onToken) { try { onToken(fullResponse); } catch { /* ignore */ } }
 
       logger.debug('Stream complete', { responseLength: fullResponse.length });
       return fullResponse;
@@ -84,7 +115,7 @@ HARD RULES:
     } finally {
       setIsStreaming(false);
     }
-  }, [config, logger, llmFactory]);
+  }, [config, logger, llmFactory, toolsDoc]);
 
   return { streamResponse, isStreaming };
 }

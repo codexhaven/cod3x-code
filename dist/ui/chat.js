@@ -209,7 +209,36 @@ function tailWrappedLines(text, width, maxLines) {
     }
     return lines.slice(-Math.max(1, maxLines)).join('\n');
 }
-export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, }) => {
+/**
+ * Head+tail elision for one oversized message: keep the beginning (the
+ * point of the answer) and the end, with an explicit marker for the
+ * hidden middle — instead of silently showing only the tail, which
+ * read as "the page hides my messages".
+ */
+function elideMiddleLines(text, width, maxLines) {
+    const max = Math.max(3, maxLines);
+    const w = Math.max(1, width);
+    const lines = [];
+    for (const para of text.split('\n')) {
+        if (para.length === 0) {
+            lines.push('');
+            continue;
+        }
+        for (let i = 0; i < para.length; i += w)
+            lines.push(para.slice(i, i + w));
+    }
+    if (lines.length <= max)
+        return lines.join('\n');
+    const tailCount = Math.max(1, Math.floor((max - 1) / 3));
+    const headCount = Math.max(1, max - 1 - tailCount);
+    const hidden = lines.length - headCount - tailCount;
+    return [
+        ...lines.slice(0, headCount),
+        `… (${hidden} lines hidden — full answer in session history) …`,
+        ...lines.slice(lines.length - tailCount),
+    ].join('\n');
+}
+export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, }) => {
     const [input, setInput] = useState('');
     const [cursor, setCursor] = useState(0);
     const [history, setHistory] = useState([]);
@@ -277,8 +306,17 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // composer height + a line budget for messages = remaining rows.
     // paletteOpen/suggestions here are render-state; the ref-state handler
     // below keeps editing correct regardless.
-    const thinkingRows = (isThinking ? 3 : 0) + (isStreaming ? 3 : 0);
     const composerRows = INPUT_ROWS + 2 + 1; // box borders + hint line
+    // Live streaming bubble: cap its display to the tail so a long answer
+    // can never push the frame past the terminal height mid-stream.
+    const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 11) - composerRows - 6);
+    const streamDisplayText = streamingText
+        ? tailWrappedLines(streamingText, Math.max(10, termWidth - 4), streamCapLines)
+        : '';
+    const streamBubbleLines = streamDisplayText
+        ? 1 + wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 4))
+        : 0;
+    const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines;
     // Panels (palette/trail) get only the rows actually left after chrome +
     // composer; otherwise opening the palette overflows small terminals
     // and the header scrolls off (shake). paletteItems additionally bounds
@@ -293,7 +331,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const paletteStart = paletteOpen
         ? Math.max(0, Math.min(paletteIndex - (paletteItems - 1), Math.max(0, suggestions.length - paletteItems)))
         : 0;
-    const messageBudget = Math.max(1, termHeight - (chromeRows ?? 11) - composerRows - paletteRows - trailRows - thinkingRows - 4);
+    const messageBudget = Math.max(1, termHeight - (chromeRows ?? 11) - composerRows - paletteRows - trailRows - thinkingRows - 2);
     const messageLineCost = (m) => {
         const w = Math.max(10, termWidth - 4);
         const title = m.role === 'user' || m.role === 'assistant' ? 1 : 0;
@@ -305,11 +343,12 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         for (let i = messages.length - 1; i >= 0; i--) {
             const cost = messageLineCost(messages[i]);
             if (visibleMessages.length === 0 && cost > messageBudget) {
-                // Newest message alone overflows: show its tail within budget.
+                // Newest message alone overflows: head+tail with an explicit
+                // elision marker within budget (never a silent tail-only clip).
                 const title = messages[i].role === 'user' || messages[i].role === 'assistant' ? 1 : 0;
                 visibleMessages.unshift({
                     ...messages[i],
-                    content: tailWrappedLines(messages[i].content, Math.max(10, termWidth - 4), Math.max(1, messageBudget - title)),
+                    content: elideMiddleLines(messages[i].content, Math.max(10, termWidth - 4), Math.max(3, messageBudget - title)),
                 });
                 break;
             }
@@ -606,7 +645,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             }
         };
     }, [stdin]);
-    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenCount > 0 && (_jsxs(Text, { dimColor: true, children: ["\u2026 ", hiddenCount, " earlier messages hidden"] })), visibleMessages.map((msg, idx) => (_jsx(MessageBubble, { message: msg, config: config }, idx))), isThinking && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }) })), isStreaming && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsx(Text, { color: "cyan", children: "Streaming..." }) })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
+    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenCount > 0 && (_jsxs(Text, { dimColor: true, children: ["\u2026 ", hiddenCount, " earlier messages hidden"] })), visibleMessages.map((msg, idx) => (_jsx(MessageBubble, { message: msg, config: config }, idx))), streamDisplayText && (_jsx(MessageBubble, { message: { role: 'assistant', content: streamDisplayText }, config: config })), isThinking && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }) })), isStreaming && !streamDisplayText && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsx(Text, { color: "cyan", children: "Streaming..." }) })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
                         const gi = paletteStart + i;
                         return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));
                     }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { borderStyle: "single", borderColor: "cyan", paddingX: 1, flexDirection: "column", height: INPUT_ROWS + 2, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [isThinking ? '...' : '>', " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText('Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {

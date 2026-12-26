@@ -42,6 +42,14 @@ function applyTheme(config: Config, name: string): void {
   (config as any)._themeName = name;
 }
 
+/** Remove tool-call markup (complete or partial) from model text for display. */
+function stripToolMarkup(text: string): string {
+  let s = text.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
+  const idx = s.indexOf('<cod3x-tool>');
+  if (idx >= 0) s = s.slice(0, idx);
+  return s.trimEnd();
+}
+
 interface Cod3xAppProps {
   config: Config;
   logger: Logger;
@@ -78,6 +86,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [isThinking, setIsThinking] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Ready');
   const [showBanner, setShowBanner] = useState(true);
+  const [streamingText, setStreamingText] = useState('');
   const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme'; items: string[]; index: number } | null>(null);
   const [providerForm, setProviderForm] = useState<null | { step: number; name: string; baseURL: string; apiKey: string; model: string }>(null);
   // Rows occupied outside ChatInterface (header + banner slot + status bar
@@ -88,7 +97,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   // the frame doesn't jump) collapses while a picker/form is open, giving
   // the selector those rows instead of pushing it off-screen.
   const showBannerSlot = !picker && !providerForm;
-  const BANNER_ROWS = showBannerSlot ? 3 : 0;
+  const BANNER_ROWS = showBannerSlot && showBanner ? 3 : 0;
   const STATUS_ROWS = 3;
   const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
   // Picker window shrinks on short terminals so header+picker+composer
@@ -116,10 +125,17 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     platform,
   });
 
+  // Real tool schemas for the system prompt (names alone left the model
+  // guessing parameter names, so calls failed and it served shelf answers).
+  const toolsDoc = toolRegistry.list()
+    .map((t) => `- ${t.name}: ${(t.description || '').slice(0, 90)} | params: ${t.parameters?.map((p) => `${p.name}${p.required ? '' : '?'} (${p.type})`).join(', ') || 'none'}`)
+    .join('\n');
+
   const { streamResponse, isStreaming } = useStreaming({
     config,
     logger,
     llmFactory,
+    toolsDoc,
   });
 
   const { trail, addStep, isRecording } = useTrail({
@@ -127,11 +143,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     logger,
   });
 
-  // Hide banner after 3 seconds
+  // Banner stays until the first message, then its rows are reclaimed
+  // for the message area (no permanent 3-row tax, no mid-reading jump).
   useEffect(() => {
-    const timer = setTimeout(() => setShowBanner(false), 3000);
-    return () => clearTimeout(timer);
-  }, []);
+    if (messages.length > 0) setShowBanner(false);
+  }, [messages.length]);
 
   const handleExit = useCallback(() => {
     try { llmFactory.cancelAll(); } catch { /* ignore */ }
@@ -369,17 +385,21 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           addStep('tool_call', `Tool ${toolName} completed`, { success: result.success });
         } else {
           // Main agent loop with tool calling
+          const priorHistory = messages;
           sendMessage(content, 'user');
-          
+
           let currentPrompt = enhancedContent;
           let finalResponse = '';
           const MAX_TURNS = 10;
 
           for (let turn = 0; turn < MAX_TURNS; turn++) {
             setStatusMessage(`Turn ${turn + 1}/${MAX_TURNS}...`);
-            
-            const response = await streamResponse(currentPrompt);
-            
+
+            const response = await streamResponse(currentPrompt, priorHistory, (text) => {
+              setStreamingText(stripToolMarkup(text));
+            });
+            setStreamingText('');
+
             // Parse tool calls from response
             const toolMatch = response.match(/<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/s);
 
@@ -387,14 +407,24 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               if (!response.trim()) {
                 finalResponse = '__EMPTY_RESPONSE__';
               } else {
-                finalResponse = response;
+                const cleaned = stripToolMarkup(response);
+                finalResponse = cleaned.trim() ? cleaned : '__EMPTY_RESPONSE__';
               }
               break;
             }
 
+            // Show the cook's plan/narration (text around the tool call)
+            // instead of discarding it and serving only the final answer.
+            const narration = stripToolMarkup(response);
+            if (narration.trim()) sendMessage(narration.trim(), 'assistant');
+
+            let toolNameForMsg = toolMatch[1].trim();
+            let toolParamsForMsg = toolMatch[2].trim().slice(0, 120);
             try {
               const toolName = toolMatch[1].trim();
               const toolParams = JSON.parse(toolMatch[2].trim());
+              toolNameForMsg = toolName;
+              toolParamsForMsg = JSON.stringify(toolParams).slice(0, 120);
               
               // Expand ~ in paths
               if (toolParams.path && toolParams.path.startsWith('~')) {
@@ -410,9 +440,15 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               const result = await executeTool(toolName, toolParams);
               
               currentPrompt = response + '\n<tool_result>' + (result.output || result.error || '').substring(0, 4000) + '</tool_result>\nContinue or give final answer.';
-              
+
+              // Show each executed step in chat (like OpenCode), not only
+              // in the trail view, so the cooking is visible as it happens.
+              const toolOut = String(result.output || result.error || 'Done').replace(/\s+/g, ' ').trim();
+              sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ${result.success ? 'OK' : 'ERROR'}: ${toolOut.slice(0, 220)}`, 'tool');
+
               addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
             } catch (e) {
+              sendMessage(`⚙ ${toolNameForMsg}(${toolParamsForMsg}) → ERROR: ${(e as Error).message.slice(0, 220)}`, 'tool');
               currentPrompt = response + '\n<tool_error>' + (e as Error).message + '</tool_error>\nTry again with correct parameters.';
               addStep('error', `Tool execution error`, { error: (e as Error).message });
             }
@@ -437,7 +473,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         setStatusMessage('Ready');
       }
     },
-    [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection]
+    [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection, messages]
   );
 
   const handleSlashCommand = useCallback(
@@ -633,21 +669,18 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         mode={mode}
       />
 
-      {showBannerSlot && (showBanner ? (
+      {showBannerSlot && showBanner && (
         <Box justifyContent="center" paddingY={1}>
           <Text color="green">
             Cod3x Code v4.0 by CodexHaven — Type /help for commands
           </Text>
         </Box>
-      ) : (
-        // Keep the banner's 3 rows reserved after it fades so the frame
-        // doesn't jump/shift when the greeting disappears.
-        <Box height={3} />
-      ))}
+      )}
 
       <Box flexDirection="column" flexGrow={1}>
         <ChatInterface
           chromeRows={chromeRows}
+          streamingText={streamingText}
           pickerActive={!!picker}
           messages={messages}
           onSendMessage={handleSendMessage}

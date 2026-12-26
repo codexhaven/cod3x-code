@@ -93,6 +93,9 @@ program
             config.ai.temperature = options.temperature;
         if (options.stream === false)
             config.features.streaming = false;
+        // Interactive TUI: logger must not write to stdout (it shifts the
+        // Ink frame down and interleaves with redraws). File log still kept.
+        config.logging.console = false;
         const logger = new Logger(config.logging);
         const permissions = new PermissionManager(config.permissions);
         const fileIndex = new FileIndex();
@@ -117,9 +120,6 @@ program
             if (!loaded) {
                 console.error(chalk.yellow(`⚠ Session ${options.session} not found. Starting fresh session.`));
             }
-            else {
-                console.log(chalk.green(`✓ Resumed session: ${options.session} (${(await memory.getMessages()).length} messages)`));
-            }
         }
         else {
             await memory.load();
@@ -142,12 +142,8 @@ program
             agents: agentOrchestrator.getAgents().length,
             portable: configLoader.isPortable(),
         });
-        console.log(chalk.green(`\n✨ Cod3x Code v4.0 by CodexHaven`));
-        if (configLoader.isPortable()) {
-            console.log(chalk.cyan(`📦 Portable Mode - All data stays in ./data/`));
-        }
-        console.log(chalk.gray(`Platform: ${platformInfo.type} | Tools: ${toolRegistry.list().length} | Agents: ${agentOrchestrator.getAgents().length}`));
-        console.log(chalk.gray(`Type /help for commands\n`));
+        // No pre-render prints: anything written to stdout before Ink
+        // mounts shifts the frame down and eats rows from the top.
         render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
             } }));
@@ -346,6 +342,7 @@ program
             config.ai.provider = (options.provider === 'opencode-proxy' ? 'custom' : options.provider);
         if (options.stream === false)
             config.features.streaming = false;
+        config.logging.console = false;
         const logger = new Logger(config.logging);
         const permissions = new PermissionManager(config.permissions);
         const fileIndex = new FileIndex();
@@ -377,7 +374,6 @@ program
             }
             process.exit(1);
         }
-        console.log(chalk.green(`✓ Resumed session: ${sessionId} (${(await memory.getMessages()).length} messages)`));
         logger.info('Cod3x Code v4.0 resumed session', {
             sessionId,
             model: config.ai.model,
@@ -385,12 +381,8 @@ program
             platform: platformInfo.type,
             portable: configLoader.isPortable(),
         });
-        console.log(chalk.green(`\n✨ Cod3x Code v4.0 by CodexHaven`));
-        if (configLoader.isPortable()) {
-            console.log(chalk.cyan(`📦 Portable Mode - All data stays in ./data/`));
-        }
-        console.log(chalk.gray(`Platform: ${platformInfo.type} | Tools: ${toolRegistry.list().length} | Agents: ${agentOrchestrator.getAgents().length}`));
-        console.log(chalk.gray(`Type /help for commands\n`));
+        // No pre-render prints: anything written to stdout before Ink
+        // mounts shifts the frame down and eats rows from the top.
         render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
             } }));

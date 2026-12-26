@@ -11,8 +11,9 @@ interface HeaderProps {
   mode: string;
 }
 
-/** Rows this header occupies at a given terminal width (see render below). */
-export const headerRowCount = (width: number): number => (width < 72 ? 11 : 8);
+/** Rows this header occupies at a given terminal width (see render below).
+ *  Compact (no vertical padding) so chat messages get the rows on phones. */
+export const headerRowCount = (width: number): number => (width < 72 ? 9 : 6);
 
 export const Header: React.FC<HeaderProps> = ({ projectName, model, provider, platform, version, mode }) => {
   const { stdout } = useStdout();
@@ -25,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({ projectName, model, provider, pl
   );
 
   return (
-    <Box flexDirection="column" borderStyle="double" borderColor="cyan" paddingX={2} paddingY={1}>
+    <Box flexDirection="column" borderStyle="double" borderColor="cyan" paddingX={2}>
       <Box justifyContent="center">
         <Text bold color="green">
           Cod3x Code v{version} by CodexHaven

@@ -147,6 +147,27 @@ export class CustomProvider implements LLMProvider {
       if (this.apiKey) headers['Authorization'] = `Bearer ${this.apiKey}`;
 
       let fullText = '';
+      // Timers: some endpoints queue for minutes before the first token
+      // (or stall mid-stream). Fail over to the next provider instead of
+      // leaving the user staring at "Streaming..." indefinitely.
+      let firstTokenTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        req.destroy();
+        if (fullText) resolve(fullText);
+        else reject(new Error('Stream timeout: no first token within 60s (provider queued/unreachable?)'));
+      }, 60000);
+      let idleTimer: ReturnType<typeof setTimeout> | null = null;
+      const armIdle = () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          req.destroy();
+          if (fullText) resolve(fullText);
+          else reject(new Error('Stream timeout: no data for 90s'));
+        }, 90000);
+      };
+      const clearTimers = () => {
+        if (firstTokenTimer) { clearTimeout(firstTokenTimer); firstTokenTimer = null; }
+        if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+      };
       const req = client.request({
         hostname: url.hostname,
         port: url.port || (url.protocol === 'https:' ? 443 : 80),
@@ -155,41 +176,54 @@ export class CustomProvider implements LLMProvider {
         headers,
         timeout: 300000,
       }, (res) => {
+        armIdle();
         if ((res.statusCode || 0) >= 400) {
           let errBody = '';
-          res.on('data', (chunk: Buffer) => { errBody += chunk; });
-          res.on('end', () => reject(new Error(`Custom API error ${res.statusCode}: ${errBody.slice(0, 300)}`)));
+          res.on('data', (chunk: Buffer) => { errBody += chunk; armIdle(); });
+          res.on('end', () => { clearTimers(); reject(new Error(`Custom API error ${res.statusCode}: ${errBody.slice(0, 300)}`)); });
           return;
         }
-        res.on('data', (chunk: Buffer) => {
-          const lines = chunk.toString().split('\n');
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const jsonStr = line.slice(6);
-              if (jsonStr === '[DONE]') continue;
-              try {
-                const json = JSON.parse(jsonStr);
-                const content = json.choices?.[0]?.delta?.content || '';
-                if (content) {
-                  fullText += content;
-                  onToken(content);
-                }
-              } catch {
-                // Ignore
-              }
+        // Buffer partial SSE lines: a JSON event split across TCP chunks
+        // previously failed to parse and its content (often a tool-call
+        // fragment) was silently dropped.
+        let buf = '';
+        const handleLine = (line: string) => {
+          if (!line.startsWith('data: ')) return;
+          const jsonStr = line.slice(6);
+          if (jsonStr === '[DONE]') return;
+          try {
+            const json = JSON.parse(jsonStr);
+            const content = json.choices?.[0]?.delta?.content || '';
+            if (content) {
+              if (firstTokenTimer) { clearTimeout(firstTokenTimer); firstTokenTimer = null; }
+              fullText += content;
+              onToken(content);
             }
+          } catch {
+            // Ignore malformed/partial events
           }
+        };
+        res.on('data', (chunk: Buffer) => {
+          armIdle();
+          buf += chunk.toString();
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for (const line of lines) handleLine(line);
         });
         res.on('end', () => {
+          clearTimers();
+          if (buf) handleLine(buf);
           if (fullText) resolve(fullText);
           else reject(new Error('Stream ended with no content (empty response from provider)'));
         });
       });
       req.on('error', (e) => {
+        clearTimers();
         if (fullText) resolve(fullText);
         else reject(new Error(`Stream error: ${e.message}`));
       });
       req.on('timeout', () => {
+        clearTimers();
         req.destroy();
         if (fullText) resolve(fullText);
         else reject(new Error('Stream timeout'));
