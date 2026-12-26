@@ -16,10 +16,12 @@ import {
   AgentResult,
   AgentsConfig,
   AgentRole,
+  ChatMessage,
   LLMProvider,
   Logger,
   ToolRegistry,
 } from '@codex-types/index';
+import { homedir } from 'os';
 import { SwarmEngine } from '@swarm/engine';
 import { TaskDecomposer } from '@swarm/decomposer';
 
@@ -56,7 +58,7 @@ export class AgentOrchestrator implements IAgentOrchestrator {
     this.swarmEngine = new SwarmEngine(
       {
         enabled: true,
-        maxConcurrent: swarmConfig.maxConcurrent,
+        maxConcurrent: Math.min(swarmConfig.maxConcurrent, 3),
         strategy: swarmConfig.strategy as any,
         timeout: swarmConfig.timeout,
         retryAttempts: swarmConfig.retryAttempts,
@@ -233,60 +235,102 @@ export class AgentOrchestrator implements IAgentOrchestrator {
         const agentTools = agent?.tools || [];
         const toolList = this.tools.list()
           .filter(t => agentTools.length === 0 || agentTools.includes(t.name))
-          .map(t => `${t.name}: ${t.description}`).join('\n');
-        
-        const prompt = `You are a ${role} agent for Cod3x by CodexHaven.
-Task: ${task.description}
+          .map(t => `- ${t.name}: ${(t.description || '').slice(0, 80)} | params: ${t.parameters?.map(p => `${p.name}${p.required ? '' : '?'}`).join(', ') || 'none'}`)
+          .join('\n');
+
+        const envLine = `Working directory: ${process.cwd()}; Home: ${homedir()}.${process.platform === 'android' ? ' Termux/Android: there is NO /home directory — use these paths or relative paths.' : ''}`;
+        const systemPrompt = `${agent?.systemPrompt || `You are a ${role}`}
+
+${envLine}
+
+WORKING METHOD: briefly plan, then emit ONE <cod3x-tool> call per turn and wait for its <tool_result>. If a tool fails, read STDERR, fix the parameters, and retry before answering. Gather primary evidence with tools (files, listings, fetches) — never invent results. For research/summarize tasks, inspect primary sources (README, repo page/API, file tree, key files); a search snippet alone is not a summary. If your task names a remote repository or URL, fetch/clone THAT remote first (git clone / fetch_url / GitHub API) — do not substitute local directory exploration.`;
+        const prompt = `Task: ${task.description}
 ${task.context ? `Context: ${task.context}` : ''}
 ${task.files ? `Files: ${task.files.join(', ')}` : ''}
 
 Available tools:
 ${toolList}
 
-Execute this task using the appropriate tools. Provide a complete solution.
-When using tools, format: <cod3x-tool>tool_name</cod3x-tool> followed by <cod3x-params>{"param": "value"}</cod3x-params>
+Format each call exactly as:
+<cod3x-tool>tool_name</cod3x-tool>
+<cod3x-params>{"param": "value"}</cod3x-params>
 
-After all tool calls, provide a final comprehensive answer.`;
+After all tool calls, provide a final comprehensive answer with no tool tags.`;
 
-        const response = await this.llm.chat([
-          { role: 'system', content: agent?.systemPrompt || `You are a ${role}` },
+        // Iterative agent loop (like the chat loop): feed each tool
+        // result back so the agent can correct, follow up, and finally
+        // answer from evidence — instead of firing all calls blind from
+        // one response and appending their outputs.
+        const messages: ChatMessage[] = [
+          { role: 'system', content: systemPrompt },
           { role: 'user', content: prompt },
-        ]);
-
-        // Parse tool calls from response and execute them
-        let enhancedOutput = response;
-        const toolCallRegex = /<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/gs;
-        let toolMatch;
-        const toolResults: string[] = [];
-
-        while ((toolMatch = toolCallRegex.exec(response)) !== null) {
+        ];
+        const MAX_TURNS = 6;
+        let finalText = '';
+        let toolCallCount = 0;
+        // One retry per turn: parallel agents burst free endpoints, which
+        // intermittently return empty/error responses on the first call.
+        const chatWithRetry = async (): Promise<string> => {
+          let lastErr: any;
+          for (let i = 0; i < 2; i++) {
+            try { return await this.llm.chat(messages); }
+            catch (e: any) {
+              lastErr = e;
+              if (i === 0) await new Promise((r) => setTimeout(r, 2500));
+            }
+          }
+          throw lastErr;
+        };
+        for (let turn = 0; turn < MAX_TURNS; turn++) {
+          const response = await chatWithRetry();
+          const toolMatch = response.match(/<cod3x-tool>(.*?)<\/cod3x-tool>\s*<cod3x-params>(.*?)<\/cod3x-params>/s);
+          if (!toolMatch) {
+            finalText = response;
+            break;
+          }
           const toolName = toolMatch[1].trim();
+          let toolResultText: string;
           try {
             const toolParams = JSON.parse(toolMatch[2].trim());
             this.logger.info(`Agent executing tool: ${toolName}`, toolParams);
-            const result = await this.tools.execute(toolName, toolParams);
-            toolResults.push(`Tool ${toolName}: ${result.success ? 'SUCCESS' : 'FAILED'} - ${result.output?.slice(0, 500) || result.error?.slice(0, 500)}`);
+            const toolResult = await this.tools.execute(toolName, toolParams);
+            const outText = String(toolResult.output || '');
+            const errText = toolResult.error ? String(toolResult.error) : '';
+            const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : ''].filter(Boolean).join('\n');
+            toolResultText = `${toolResult.success ? 'SUCCESS' : 'FAILED'} - ${combined.slice(0, 2000) || (toolResult.success ? 'done' : 'no output')}`;
           } catch (e: any) {
-            toolResults.push(`Tool ${toolName}: ERROR - ${e.message}`);
+            toolResultText = `ERROR - ${e.message}`;
           }
+          toolCallCount++;
+          messages.push({ role: 'assistant', content: toolMatch[0] });
+          const failed = toolResultText.startsWith('FAILED') || toolResultText.startsWith('ERROR');
+          messages.push({
+            role: 'user',
+            content: `<tool_result>${toolResultText}</tool_result>\n${failed ? 'Diagnose the error, fix the parameters, and retry the tool if the task is not done.' : 'Continue or give final answer.'}`,
+          });
         }
-
-        if (toolResults.length > 0) {
-          enhancedOutput = response.replace(toolCallRegex, '') + '\n\n[Tool Results]\n' + toolResults.join('\n');
+        if (!finalText) {
+          finalText = toolCallCount > 0
+            ? `Completed ${toolCallCount} tool step(s) but produced no final narrative within ${MAX_TURNS} turns.`
+            : '';
         }
+        const enhancedOutput = (finalText || '')
+          .replace(/<cod3x-tool>[\s\S]*?(?:<\/cod3x-tool>|$)/g, '')
+          .replace(/<plan>([\s\S]*?)<\/plan>/gi, '$1')
+          .trim();
 
         const result: AgentResult = {
           success: true,
           output: enhancedOutput,
           summary: `Agent ${role} completed task: ${task.description.slice(0, 100)}`,
-          tokensUsed: this.llm.countTokens(prompt + response),
+          tokensUsed: this.llm.countTokens(messages.map(m => m.content).join('\n')),
           duration: Date.now() - startTime,
         };
 
         this.executionHistory.push({ timestamp: Date.now(), agent: role, task: task.description, result });
         return result;
       } catch (error) {
-        this.logger.error(`Agent ${role} failed`, error);
+        this.logger.error(`Agent ${role} failed`, { error: (error as Error).message });
         return {
           success: false,
           output: '',
@@ -360,9 +404,26 @@ After all tool calls, provide a final comprehensive answer.`;
     const failed = result.tasks.filter(t => !t.result?.success);
     const summary = `Swarm completed ${result.tasks.filter(t => t.result?.success).length}/${result.tasks.length} tasks in ${result.duration}ms.${failed.length > 0 ? `\nFailed tasks: ${failed.map(f => f.task.description).join(', ')}` : ''}`;
 
+    // Synthesize one thorough final answer from the agents' evidence
+    // (concatenated raw dumps read as shallow and jarring).
+    let synthesized = outputs;
+    try {
+      const synth = await this.llm.chat([
+        {
+          role: 'system',
+          content: 'You are the synthesis lead for a Cod3x swarm. Merge the specialist agents\' findings into ONE thorough, well-structured final answer to the objective. Be specific: name files, paths, URLs, commands and concrete findings from the outputs. Cover every subtask, resolve overlaps/contradictions, and drop tool syntax/assistant chatter. For research/summarize objectives structure it as: what it is, structure/stack, key features/code, how to run/use it — using only evidence present in the outputs; flag gaps instead of inventing.',
+        },
+        { role: 'user', content: `Objective: ${objective}\n\nAgent outputs:\n${outputs.slice(0, 12000)}` },
+      ]);
+      const cleaned = (synth || '').replace(/<plan>([\s\S]*?)<\/plan>/gi, '$1').trim();
+      if (cleaned.length > 80) synthesized = cleaned;
+    } catch (e: any) {
+      this.logger.warn('Swarm synthesis failed, using raw agent outputs', { error: e.message });
+    }
+
     return {
       success: result.success,
-      output: outputs,
+      output: synthesized,
       summary,
       duration: Date.now() - startTime,
       tokensUsed: result.tokensUsed,

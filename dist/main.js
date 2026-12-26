@@ -123,7 +123,7 @@ program
         const memory = new ConversationMemory();
         const mcpManager = new MCPManager(config.mcp);
         const llmFactory = new LLMProviderFactory(config, logger);
-        const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+        const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory, logger, toolRegistry);
         // Initialize swarm if enabled
         if (config.features.swarmAgents) {
             agentOrchestrator.initializeSwarm(config.swarm);
@@ -265,7 +265,7 @@ program
         const logger = new Logger(config.logging);
         const toolRegistry = new ToolRegistry();
         const llmFactory = new LLMProviderFactory(config, logger);
-        const orchestrator = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+        const orchestrator = new AgentOrchestrator(config.agents, llmFactory, logger, toolRegistry);
         await toolRegistry.loadDefaults();
         await logger.initialize();
         orchestrator.initializeSwarm({
@@ -304,7 +304,7 @@ program
         const logger = new Logger(config.logging);
         const toolRegistry = new ToolRegistry();
         const llmFactory = new LLMProviderFactory(config, logger);
-        const runner = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+        const runner = new AgentOrchestrator(config.agents, llmFactory, logger, toolRegistry);
         await toolRegistry.loadDefaults();
         const files = options.files ? options.files.split(',') : undefined;
         const result = await runner.executeAgent(role, { id: `cli-${Date.now()}`, description: task, files });
@@ -371,7 +371,7 @@ program
         const memory = new ConversationMemory();
         const mcpManager = new MCPManager(config.mcp);
         const llmFactory = new LLMProviderFactory(config, logger);
-        const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+        const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory, logger, toolRegistry);
         if (config.features.swarmAgents) {
             agentOrchestrator.initializeSwarm(config.swarm);
         }

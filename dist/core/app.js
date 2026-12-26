@@ -48,7 +48,12 @@ function formatActivity(c) {
 }
 /** Remove tool-call markup (complete or partial) from model text for display. */
 function stripToolMarkup(text) {
-    let s = text.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
+    // Unwrap <plan> narration (keep its text, drop the tags) and drop
+    // any <thinking> blocks the model echoes into content.
+    let s = text
+        .replace(/<plan>([\s\S]*?)<\/plan>/gi, '$1')
+        .replace(/<thinking>[\s\S]*?(?:<\/thinking>|$)/gi, '');
+    s = s.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
     // Models sometimes echo the previous turn's injected blocks back —
     // never display them as chat text.
     s = s.replace(/<tool_result>[\s\S]*?(?:<\/tool_result>|$)/g, '');
@@ -345,7 +350,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
             }
             // Check for swarm mode trigger
-            if (content.startsWith('!swarm ') || content.includes('use swarm')) {
+            if (content.startsWith('!swarm ') || content.includes('use swarm') || mode === 'swarm') {
                 setMode('swarm');
                 setStatusMessage('Swarm mode active...');
                 const objective = content.replace('!swarm ', '').replace('use swarm', '').trim();
@@ -513,7 +518,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setActivityText('');
             setStatusMessage('Ready');
         }
-    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection, messages]);
+    }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection, messages, mode]);
     const handleSlashCommand = useCallback(async (command, args) => {
         switch (command) {
             case 'exit':

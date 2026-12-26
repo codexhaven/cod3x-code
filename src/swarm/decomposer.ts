@@ -55,7 +55,9 @@ AGENT: [role]
 
 TASK 2: ...
 
-Be specific and actionable. Each subtask should be independently executable.`;
+Be specific and actionable. Each subtask should be independently executable. For research/summarize objectives, include subtasks that gather primary sources (README/repo page/API, file tree, key files) — not just metadata.
+
+Output ONLY the TASK blocks, nothing else. If the objective names a remote repository or URL, the first subtask must fetch/clone that exact remote (e.g. "git clone <url> and read its README").`;
 
     try {
       const response = await this.llm.chat([
@@ -106,6 +108,9 @@ Be specific and actionable. Each subtask should be independently executable.`;
         priority: ['critical', 'high', 'medium', 'low'].includes(priority) ? priority : 'medium',
         dependencies,
       };
+      // Preserve the decomposer's chosen role for the engine's agent
+      // selection (previously parsed then discarded).
+      (task as any).agentRole = agent;
 
       nodes.push({
         id,
@@ -186,6 +191,17 @@ Be specific and actionable. Each subtask should be independently executable.`;
         { from: 'subtask-1', to: 'subtask-2', type: 'depends_on' },
         { from: 'subtask-2', to: 'subtask-3', type: 'depends_on' },
         { from: 'subtask-3', to: 'subtask-4', type: 'depends_on' },
+      );
+    } else if (lower.includes('summar') || lower.includes('explain') || lower.includes('research') || lower.includes('overview') || lower.includes('describe') || lower.includes('what is')) {
+      nodes.push(
+        { id: 'subtask-1', task: { id: 'subtask-1', description: `Gather primary sources for: ${objective} (repo metadata/README via web_search or fetch_url, or local files if a local path is named)`, priority: 'high', dependencies: [] }, status: 'pending' },
+        { id: 'subtask-2', task: { id: 'subtask-2', description: `Map structure and key components for: ${objective} (file tree, entry points, config, main modules)`, priority: 'high', dependencies: [] }, status: 'pending' },
+        { id: 'subtask-3', task: { id: 'subtask-3', description: `Extract purpose, stack, key features, and how to run/use: ${objective}`, priority: 'medium', dependencies: ['subtask-1', 'subtask-2'] }, status: 'pending' },
+      );
+
+      edges.push(
+        { from: 'subtask-1', to: 'subtask-3', type: 'depends_on' },
+        { from: 'subtask-2', to: 'subtask-3', type: 'depends_on' },
       );
     } else {
       // Generic single-task fallback

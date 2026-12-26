@@ -130,7 +130,7 @@ program
       const memory = new ConversationMemory();
       const mcpManager = new MCPManager(config.mcp);
       const llmFactory = new LLMProviderFactory(config, logger);
-      const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+      const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory as any, logger, toolRegistry);
 
       // Initialize swarm if enabled
       if (config.features.swarmAgents) {
@@ -297,7 +297,7 @@ program
       const logger = new Logger(config.logging);
       const toolRegistry = new ToolRegistry();
       const llmFactory = new LLMProviderFactory(config, logger);
-      const orchestrator = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+      const orchestrator = new AgentOrchestrator(config.agents, llmFactory as any, logger, toolRegistry);
 
       await toolRegistry.loadDefaults();
       await logger.initialize();
@@ -340,7 +340,7 @@ program
       const logger = new Logger(config.logging);
       const toolRegistry = new ToolRegistry();
       const llmFactory = new LLMProviderFactory(config, logger);
-      const runner = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+      const runner = new AgentOrchestrator(config.agents, llmFactory as any, logger, toolRegistry);
       await toolRegistry.loadDefaults();
 
       const files = options.files ? options.files.split(',') : undefined;
@@ -410,7 +410,7 @@ program
       const memory = new ConversationMemory();
       const mcpManager = new MCPManager(config.mcp);
       const llmFactory = new LLMProviderFactory(config, logger);
-      const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+      const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory as any, logger, toolRegistry);
 
       if (config.features.swarmAgents) {
         agentOrchestrator.initializeSwarm(config.swarm);

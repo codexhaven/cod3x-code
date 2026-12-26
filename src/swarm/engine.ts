@@ -112,6 +112,12 @@ export class SwarmEngine implements Swarm {
    * Select the best agent for a task
    */
   private selectAgent(task: AgentTask): string {
+    // Decomposer's chosen role wins when present.
+    const chosenRole = (task as any).agentRole as string | undefined;
+    if (chosenRole) {
+      const byRole = this.agents.find(a => a.role === chosenRole);
+      if (byRole) return byRole.id;
+    }
     // Match agent to task based on role
     const roleMap: Record<string, string[]> = {
       'code': ['code-generator', 'optimizer'],
@@ -122,6 +128,9 @@ export class SwarmEngine implements Swarm {
       'git': ['git-manager'],
       'security': ['security-auditor'],
       'architect': ['architect'],
+      'gather': ['documenter', 'browser'],
+      'readme': ['documenter'],
+      'sources': ['documenter', 'browser'],
     };
 
     const keywords = Object.keys(roleMap).filter(k => 
