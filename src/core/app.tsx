@@ -69,6 +69,8 @@ function stripToolMarkup(text: string): string {
     .replace(/<plan>([\s\S]*?)<\/plan>/gi, '$1')
     .replace(/<thinking>[\s\S]*?(?:<\/thinking>|$)/gi, '');
   s = s.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
+  // Orphan params (tool tag missing/malformed) must not leak into chat.
+  s = s.replace(/<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
   // Models sometimes echo the previous turn's injected blocks back —
   // never display them as chat text.
   s = s.replace(/<tool_result>[\s\S]*?(?:<\/tool_result>|$)/g, '');
@@ -171,6 +173,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const installed = installedSummary();
   const envDoc = [
     'ENVIRONMENT (real values on this device — trust these over habits from other systems):',
+    `- This session: you are model "${config.ai.model || '(provider default model)'}" running via provider "${config.ai.provider}" inside Cod3x Code. If asked which model/provider you are, answer with these exact values directly — you DO know this session; never claim you lack introspection or cannot see it.`,
     `- Working directory: ${process.cwd()} (relative tool paths resolve here)`,
     `- Home directory: ${platform.homeDir}`,
     `- Platform: ${platform.type} (shell: ${platform.shell})`,
@@ -181,7 +184,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     `- Preinstalled dev tools — present: [${installed.present.join(', ') || 'none'}] · missing: [${installed.missing.join(', ') || 'none'}]. Tools check and auto-install known requirements on demand${platform.type === 'termux' ? ' (Termux pkg)' : ''}; if a tool reports a missing binary, install it (${platform.type === 'termux' ? 'Termux: pkg install -y <package>' : 'your package manager'}) and retry.`,
     ...(process.env.COD3X_SANDBOX_ROOT
       ? [`- Sandbox workspace: ${process.env.COD3X_SANDBOX_ROOT} — operate here by default; writes outside it are refused by the tool registry. Reading explicitly named paths outside it is allowed.`]
-      : []),
+      : [`- Sandbox workspace: NOT configured in this session (no --sandbox flag / COD3X_SANDBOX). Do work in the working directory above; there is no separate sandbox to check.`]),
     '- Prefer relative paths, or absolute paths under the directories above.',
   ].join('\n');
 
@@ -557,7 +560,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               stepDetails.push(`${toolNameForMsg}(${toolParamsForMsg.slice(0, 60)}) → ERROR`);
               refreshActivity();
               sendMessage(`⚙ ${toolNameForMsg}(${toolParamsForMsg}) → ERROR: ${(e as Error).message.slice(0, 220)}`, 'tool');
-              currentPrompt = contBase + '\n<tool_error>' + (e as Error).message + '</tool_error>\nTry again with correct parameters.';
+              const errMsg = (e as Error).message || '';
+              const isJsonErr = /JSON|Unexpected|Unterminated|invalid/i.test(errMsg);
+              currentPrompt = contBase + '\n<tool_error>' + errMsg + '</tool_error>\n' + (isJsonErr
+                ? 'Your previous tool call was truncated or had invalid JSON — it never ran. Resend ONE complete, SHORT tool call: properly closed <cod3x-tool>...</cod3x-tool> and <cod3x-params>{...}</cod3x-params> with valid JSON. If the command is long, split it into several shorter calls instead of one long string.'
+                : 'Try again with correct parameters.');
               addStep('error', `Tool execution error`, { error: (e as Error).message });
             }
           }
