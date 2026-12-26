@@ -18,7 +18,14 @@ interface ChatInterfaceProps {
     config: Config;
     trail?: DebugTrail;
     pickerActive?: boolean;
+    /** Rows used outside this component (header/banner/status/picker). */
+    chromeRows?: number;
 }
+/** Composer is always exactly this many content rows tall (plus borders),
+ *  so typing more lines scrolls inside the box instead of growing it and
+ *  reflowing the whole frame (the twitch/shake users saw). The height
+ *  adapts to small terminals via inputRowsForHeight(). */
+export declare const inputRowsForHeight: (rows: number) => number;
 export declare const ChatInterface: React.FC<ChatInterfaceProps>;
 export default ChatInterface;
 //# sourceMappingURL=chat.d.ts.map

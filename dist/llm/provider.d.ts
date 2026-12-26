@@ -4,8 +4,9 @@
  * Developed by CodexHaven
  *
  * Provides unified access to all LLM providers with automatic
- * fallback chain. Supports opencode-proxy, Anthropic, OpenAI,
- * OpenRouter, and custom OpenAI-compatible endpoints.
+ * fallback chain. Supports custom OpenAI-compatible endpoints
+ * (the default), Anthropic, OpenAI, OpenRouter, and the local
+ * OpenCode binary.
  * ═══════════════════════════════════════════════════════════════
  */
 import { LLMProvider, LLMProviderType, ChatMessage, LLMOptions, Logger, Config } from '@codex-types/index';
@@ -38,6 +39,11 @@ export declare class LLMProviderFactory {
         type: LLMProviderType;
         available: boolean;
     }[]>;
+    /** Resolve the model for one provider attempt. Empty model (primary
+     *  only) auto-picks the provider's first known model and persists it.
+     *  Fallback attempts never inherit a stale model name from another
+     *  provider — they use their own first known model instead. */
+    private optsFor;
     /**
      * Send a chat message with automatic fallback
      */

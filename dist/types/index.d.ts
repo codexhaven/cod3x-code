@@ -21,7 +21,7 @@ export interface PlatformInfo {
     supportsPuppeteer: boolean;
     maxConcurrency: number;
 }
-export type LLMProviderType = 'opencode-proxy' | 'anthropic' | 'openai' | 'google' | 'openrouter' | 'custom' | 'opencode-local';
+export type LLMProviderType = 'anthropic' | 'openai' | 'google' | 'openrouter' | 'custom' | 'opencode-local';
 export interface LLMProvider {
     id: LLMProviderType;
     name: string;
@@ -228,7 +228,6 @@ export interface AIConfig {
     fallbackModel?: string;
     customBaseURL?: string;
     customApiKey?: string;
-    opencodeProxyURL?: string;
     customProviders?: Record<string, {
         baseURL: string;
         apiKey?: string;

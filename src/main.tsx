@@ -99,7 +99,7 @@ program
       const config = await configLoader.load();
 
       if (options.model) config.ai.model = options.model;
-      if (options.provider) config.ai.provider = options.provider as any;
+      if (options.provider) config.ai.provider = (options.provider === 'opencode-proxy' ? 'custom' : options.provider) as any;
       if (options.temperature !== undefined) config.ai.temperature = options.temperature;
       if (options.stream === false) config.features.streaming = false;
 
@@ -143,9 +143,10 @@ program
 
       if (availableProviders.length === 0) {
         console.log(chalk.yellow('\n⚠️  No LLM providers available!'));
-        console.log(chalk.gray('Install opencode-free-proxy for free AI access:'));
-        console.log(chalk.cyan('  git clone https://github.com/sionex-code/opencode-proxy-api'));
-        console.log(chalk.gray('\nOr set API keys in .env file\n'));
+        console.log(chalk.gray('Point the default custom provider at any OpenAI-compatible endpoint:'));
+        console.log(chalk.cyan('  export COD3X_CUSTOM_BASE_URL=https://integrate.api.nvidia.com/v1'));
+        console.log(chalk.cyan('  export COD3X_CUSTOM_API_KEY=<your key>'));
+        console.log(chalk.gray('\nOr set API keys in .env file (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY)\n'));
       }
 
       logger.info('Cod3x Code v4.0 started', {
@@ -199,7 +200,7 @@ program
       const config = await configLoader.load();
 
       if (options.model) config.ai.model = options.model;
-      if (options.provider) config.ai.provider = options.provider as any;
+      if (options.provider) config.ai.provider = (options.provider === 'opencode-proxy' ? 'custom' : options.provider) as any;
 
       const { NonInteractiveRunner } = await import('@core/non-interactive');
       const runner = new NonInteractiveRunner(config);
@@ -380,7 +381,7 @@ program
       const config = await configLoader.load();
 
       if (options.model) config.ai.model = options.model;
-      if (options.provider) config.ai.provider = options.provider as any;
+      if (options.provider) config.ai.provider = (options.provider === 'opencode-proxy' ? 'custom' : options.provider) as any;
       if (options.stream === false) config.features.streaming = false;
 
       const logger = new Logger(config.logging);

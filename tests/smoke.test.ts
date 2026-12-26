@@ -67,8 +67,8 @@ describe('defaultConfig', () => {
     expect(defaultConfig.permissions.autoDenyPatterns.length).toBeGreaterThan(5);
   });
 
-  it('defaults to the opencode-proxy provider with fallback', () => {
-    expect(defaultConfig.ai.provider).toBe('opencode-proxy');
+  it('defaults to the custom provider with fallback', () => {
+    expect(defaultConfig.ai.provider).toBe('custom');
     expect(defaultConfig.ai.fallbackProvider).toBeTruthy();
   });
 

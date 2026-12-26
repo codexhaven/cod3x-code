@@ -24,14 +24,14 @@ Cod3x Code is a comprehensive, production-ready open-source alternative to propr
 | Web Browsing | **Built-in scraping** | External |
 | Debug Trail | **Execution tracing** | Basic |
 | Open Source | **MIT License** | Proprietary |
-| Multi-Provider | **Anthropic, OpenAI, Google, OpenRouter, opencode-free-proxy, Custom** | Anthropic only |
+| Multi-Provider | **Custom (default), Anthropic, OpenAI, Google, OpenRouter, local OpenCode** | Anthropic only |
 | Platforms | **Termux, Linux, Windows, macOS, Android** | Desktop only |
 | Configuration | 3-level hierarchy | 3-level hierarchy |
 | File References | @filename | @filename |
 | Streaming | Yes | Yes |
 | Non-Interactive | Yes (CI/CD) | Yes |
 | API Server | **Headless `cod3x serve`** (terminal/API only) | No |
-| Cost | **Free (via opencode-free-proxy)** | $20-200/month |
+| Cost | **Your endpoint's cost (free tiers/local models work)** | $20-200/month |
 
 ## Quick Start
 
@@ -71,11 +71,13 @@ curl -fsSL https://raw.githubusercontent.com/codexhaven/cod3x-code/main/install/
 
 Cod3x supports multiple LLM providers with automatic fallback:
 
-**Option 1: OpenCode Free Proxy (Default - Free)**
+**Option 1: Custom Endpoint (Default)**
 ```bash
-# Install opencode-free-proxy for free access to Claude, GPT, Gemini
-git clone https://github.com/sionex-code/opencode-proxy-api
-cd opencode-proxy-api && pip install -r requirements.txt && python auth_capture_v2.py
+# Any OpenAI-compatible API — NVIDIA NIM, your own hosted endpoint,
+# or a local Ollama (http://localhost:11434/v1)
+export COD3X_CUSTOM_BASE_URL=https://integrate.api.nvidia.com/v1
+export COD3X_CUSTOM_API_KEY=your-key
+# Then in chat: /models picks a model from the endpoint (auto-picks the first if unset)
 ```
 
 **Option 2: Direct API Keys**
@@ -246,13 +248,12 @@ Environment variables override all levels:
 
 | Variable | Description |
 |----------|-------------|
-| `COD3X_PROVIDER` | LLM provider (opencode-proxy, anthropic, openai, openrouter, custom) |
+| `COD3X_PROVIDER` | LLM provider (custom, anthropic, openai, openrouter, opencode-local) |
 | `COD3X_MODEL` | Model name |
 | `COD3X_TEMPERATURE` | Temperature (0-1) |
 | `COD3X_MAX_TOKENS` | Max tokens |
 | `COD3X_CUSTOM_BASE_URL` | Custom API base URL |
 | `COD3X_CUSTOM_API_KEY` | Custom API key |
-| `OPENCODE_PROXY_URL` | OpenCode proxy URL |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `OPENROUTER_API_KEY` | OpenRouter API key |
@@ -358,7 +359,6 @@ cod3x-code/
 │   │   └── orchestrator.ts   # 14-agent orchestration
 │   ├── llm/
 │   │   ├── provider.ts       # Multi-provider factory
-│   │   ├── opencode-proxy.ts # OpenCode proxy provider
 │   │   ├── anthropic-provider.ts # Anthropic direct API
 │   │   ├── openai-provider.ts    # OpenAI direct API
 │   │   ├── openrouter-provider.ts # OpenRouter API

@@ -9,7 +9,7 @@
  */
 
 import React, { useState, useCallback, useEffect } from 'react';
-import { Box, Text, useInput, useApp } from 'ink';
+import { Box, Text, useInput, useApp, useStdout } from 'ink';
 import {
   Config,
   Logger,
@@ -21,10 +21,11 @@ import {
   LLMProviderFactory,
   PlatformInfo,
 } from '@codex-types/index';
-import { ChatInterface } from '@ui/chat';
+import { ChatInterface, inputRowsForHeight } from '@ui/chat';
 import { filterCommands, SLASH_COMMANDS } from '@ui/slash-commands';
 import { StatusBar } from '@ui/status-bar';
-import { Header } from '@ui/header';
+import { Header, headerRowCount } from '@ui/header';
+import { fitText } from '@ui/header-utils';
 import { useConversation } from '@hooks/use-conversation';
 import { useTools } from '@hooks/use-tools';
 import { useStreaming } from '@hooks/use-streaming';
@@ -67,12 +68,31 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   platform,
 }) => {
   const { exit } = useApp();
+  const { stdout } = useStdout();
+  const termWidth = stdout?.columns ?? 80;
+  const termHeight = stdout?.rows ?? 24;
   const [mode, setMode] = useState<'chat' | 'agent' | 'swarm' | 'mcp' | 'settings' | 'trail'>('chat');
   const [isThinking, setIsThinking] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Ready');
   const [showBanner, setShowBanner] = useState(true);
   const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme'; items: string[]; index: number } | null>(null);
   const [providerForm, setProviderForm] = useState<null | { step: number; name: string; baseURL: string; apiKey: string; model: string }>(null);
+  // Rows occupied outside ChatInterface (header + banner slot + status bar
+  // + optional picker/form boxes). ChatInterface subtracts this from the
+  // terminal height to budget message lines, so the whole frame never
+  // exceeds the terminal height and Ink doesn't scroll/shake on redraw.
+  const BANNER_ROWS = 3;
+  const STATUS_ROWS = 3;
+  const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
+  // Picker window shrinks on short terminals so header+picker+composer
+  // never exceed the screen height (previously the header scrolled off).
+  const pickerWin = Math.max(
+    3,
+    Math.min(10, termHeight - headerRowCount(termWidth) - BANNER_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2),
+  );
+  const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
+  const formRows = providerForm ? 7 : 0;
+  const chromeRows = headerRowCount(termWidth) + BANNER_ROWS + STATUS_ROWS + pickerRows + formRows;
 
   const { messages, sendMessage, clearMessages, compact } = useConversation({
     config,
@@ -114,6 +134,20 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     setTimeout(() => process.exit(0), 800).unref();
   }, [exit, llmFactory]);
 
+  // After a provider switch, fetch that provider's model list and adopt
+  // its first model if the persisted model doesn't belong to it (provider
+  // supersedes model — no stale NVIDIA ids under OpenAI, etc.).
+  const adoptProviderModels = useCallback((providerId: string) => {
+    void llmFactory.checkAvailability().then(() => {
+      if ((config.ai.provider as string) !== providerId) return;
+      const prov: any = llmFactory.get(providerId as any);
+      if (prov?.models?.length && !prov.models.includes(config.ai.model)) {
+        config.ai.model = prov.models[0];
+        setStatusMessage(`Provider: ${providerId} · Model: ${prov.models[0]}`);
+      }
+    }).catch(() => { /* keep whatever setPrimary adopted */ });
+  }, [config, llmFactory]);
+
   const applyPickerSelection = useCallback(() => {
     if (!picker) return;
     const item = picker.items[picker.index];
@@ -132,12 +166,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       llmFactory.setPrimary(item as any);
       setStatusMessage(`Provider: ${item}`);
       sendMessage(`Provider switched to ${item}`, 'system');
+      adoptProviderModels(item);
     } else if (picker.kind === 'theme') {
       applyTheme(config, item);
       setStatusMessage(`Theme: ${item}`);
       sendMessage(`Theme switched to ${item} (this session)`, 'system');
     }
-  }, [picker, config, llmFactory, sendMessage]);
+  }, [picker, config, llmFactory, sendMessage, adoptProviderModels]);
 
   // Keyboard shortcuts
   useInput((input, key) => {
@@ -228,6 +263,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         llmFactory.setPrimary(next.name as any);
         config.ai.provider = next.name as any;
         if (next.model) config.ai.model = next.model;
+        else adoptProviderModels(next.name);
         setStatusMessage(`Provider: ${next.name}`);
         sendMessage(`Custom provider "${next.name}" added and activated (saved to .cod3xrc). Use /models to pick its models.`, 'assistant');
         return;
@@ -426,9 +462,17 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           if (!args.length) {
             await llmFactory.checkAvailability();
             const prov = llmFactory.get(config.ai.provider);
-            const allModels = prov?.models?.length ? prov.models : [config.ai.model];
-            const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].slice(0, 30);
-            setPicker({ kind: 'model', items: models, index: 0 });
+            const fetched = prov?.models?.length ? prov.models : [];
+            // Provider supersedes model: drop a persisted model that isn't
+            // in the current provider's list instead of listing it first.
+            if (fetched.length && !fetched.includes(config.ai.model)) config.ai.model = fetched[0];
+            const allModels = fetched.length ? fetched : [config.ai.model];
+            const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].filter(Boolean).slice(0, 30);
+            if (!models.length) {
+              sendMessage(`No models available from provider ${config.ai.provider}. Set one with /model <name>.`, 'system');
+            } else {
+              setPicker({ kind: 'model', items: models, index: 0 });
+            }
           } else {
             config.ai.model = args.join(' ');
             setStatusMessage(`Model: ${config.ai.model}`);
@@ -471,6 +515,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               llmFactory.setPrimary(target);
               setStatusMessage(`Provider: ${target}`);
               sendMessage(`Provider switched to ${target}`, 'system');
+              adoptProviderModels(target);
             }
           }
           break;
@@ -557,7 +602,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
       }
     },
-    [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode]
+    [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels]
   );
 
   return (
@@ -571,16 +616,21 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         mode={mode}
       />
 
-      {showBanner && (
+      {showBanner ? (
         <Box justifyContent="center" paddingY={1}>
           <Text color="green">
             Cod3x Code v4.0 by CodexHaven — Type /help for commands
           </Text>
         </Box>
+      ) : (
+        // Keep the banner's 3 rows reserved after it fades so the frame
+        // doesn't jump/shift when the greeting disappears.
+        <Box height={BANNER_ROWS} />
       )}
 
       <Box flexDirection="column" flexGrow={1}>
         <ChatInterface
+          chromeRows={chromeRows}
           pickerActive={!!picker}
           messages={messages}
           onSendMessage={handleSendMessage}
@@ -598,13 +648,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             {picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme'}
           </Text>
           {(() => {
-            const winSize = 10;
+            const winSize = pickerWin;
             const winStart = Math.max(0, Math.min(picker.index - 4, Math.max(0, picker.items.length - winSize)));
             return picker.items.slice(winStart, winStart + winSize).map((item, vi) => {
               const i = winStart + vi;
               return (
                 <Text key={item} color={i === picker.index ? 'green' : 'gray'}>
-                  {i === picker.index ? '❯ ' : '  '}{item === '__add__' ? '+ Add custom provider…' : item}
+                  {i === picker.index ? '❯ ' : '  '}{item === '__add__' ? '+ Add custom provider…' : fitText(item, Math.max(8, termWidth - 8))}
                   {(picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''}
                 </Text>
               );
@@ -617,9 +667,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       {providerForm && (
         <Box flexDirection="column" borderStyle="single" borderColor="yellow" paddingX={1} marginY={1}>
           <Text bold color="yellow">
-            Add custom provider — step {providerForm.step + 1}/4: {['Provider name (e.g. nvidia)', 'Base URL (e.g. https://api.example.com/v1)', 'API key', 'Model (blank = auto-detect via /models)'][providerForm.step]}
+            {fitText(`Add custom provider — step ${providerForm.step + 1}/4: ${['Provider name (e.g. nvidia)', 'Base URL (e.g. https://api.example.com/v1)', 'API key', 'Model (blank = auto-detect via /models)'][providerForm.step]}`, Math.max(10, termWidth - 6))}
           </Text>
-          <Text dimColor>Name: {providerForm.name || '—'} · URL: {providerForm.baseURL || '—'} · Key: {providerForm.apiKey ? '••••' + providerForm.apiKey.slice(-4) : '—'} · Model: {providerForm.model || '—'}</Text>
+          <Text dimColor>{fitText(`Name: ${providerForm.name || '—'} · URL: ${providerForm.baseURL || '—'} · Key: ${providerForm.apiKey ? '••••' + providerForm.apiKey.slice(-4) : '—'} · Model: ${providerForm.model || '—'}`, Math.max(10, termWidth - 6))}</Text>
           <Text dimColor>Type the answer below + Enter · Esc cancel</Text>
         </Box>
       )}

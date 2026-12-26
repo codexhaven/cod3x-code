@@ -30,9 +30,9 @@ Returns server status and configuration.
     "tools": 70,
     "agents": 14,
     "llm": {
-      "provider": "opencode-proxy",
-      "model": "claude-sonnet-4",
-      "available": ["opencode-proxy", "anthropic"]
+      "provider": "custom",
+      "model": "meta/llama-3.1-8b-instruct",
+      "available": ["custom", "anthropic"]
     },
     "uptime": 3600000,
     "requests": 42,
@@ -176,8 +176,8 @@ Returns current configuration.
   "success": true,
   "data": {
     "name": "my-project",
-    "model": "claude-sonnet-4",
-    "provider": "opencode-proxy",
+    "model": "meta/llama-3.1-8b-instruct",
+    "provider": "custom",
     "temperature": 0.7,
     "maxTokens": 8192,
     "platform": "linux"

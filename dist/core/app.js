@@ -9,11 +9,12 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * ═══════════════════════════════════════════════════════════════
  */
 import { useState, useCallback, useEffect } from 'react';
-import { Box, Text, useInput, useApp } from 'ink';
-import { ChatInterface } from '../ui/chat.js';
+import { Box, Text, useInput, useApp, useStdout } from 'ink';
+import { ChatInterface, inputRowsForHeight } from '../ui/chat.js';
 import { filterCommands, SLASH_COMMANDS } from '../ui/slash-commands.js';
 import { StatusBar } from '../ui/status-bar.js';
-import { Header } from '../ui/header.js';
+import { Header, headerRowCount } from '../ui/header.js';
+import { fitText } from '../ui/header-utils.js';
 import { useConversation } from '../hooks/use-conversation.js';
 import { useTools } from '../hooks/use-tools.js';
 import { useStreaming } from '../hooks/use-streaming.js';
@@ -29,12 +30,28 @@ function applyTheme(config, name) {
 }
 export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, }) => {
     const { exit } = useApp();
+    const { stdout } = useStdout();
+    const termWidth = stdout?.columns ?? 80;
+    const termHeight = stdout?.rows ?? 24;
     const [mode, setMode] = useState('chat');
     const [isThinking, setIsThinking] = useState(false);
     const [statusMessage, setStatusMessage] = useState('Ready');
     const [showBanner, setShowBanner] = useState(true);
     const [picker, setPicker] = useState(null);
     const [providerForm, setProviderForm] = useState(null);
+    // Rows occupied outside ChatInterface (header + banner slot + status bar
+    // + optional picker/form boxes). ChatInterface subtracts this from the
+    // terminal height to budget message lines, so the whole frame never
+    // exceeds the terminal height and Ink doesn't scroll/shake on redraw.
+    const BANNER_ROWS = 3;
+    const STATUS_ROWS = 3;
+    const composerRowsTotal = inputRowsForHeight(termHeight) + 2 + 1;
+    // Picker window shrinks on short terminals so header+picker+composer
+    // never exceed the screen height (previously the header scrolled off).
+    const pickerWin = Math.max(3, Math.min(10, termHeight - headerRowCount(termWidth) - BANNER_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2));
+    const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
+    const formRows = providerForm ? 7 : 0;
+    const chromeRows = headerRowCount(termWidth) + BANNER_ROWS + STATUS_ROWS + pickerRows + formRows;
     const { messages, sendMessage, clearMessages, compact } = useConversation({
         config,
         logger,
@@ -72,6 +89,20 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         // event loop alive after Ink unmounts.
         setTimeout(() => process.exit(0), 800).unref();
     }, [exit, llmFactory]);
+    // After a provider switch, fetch that provider's model list and adopt
+    // its first model if the persisted model doesn't belong to it (provider
+    // supersedes model — no stale NVIDIA ids under OpenAI, etc.).
+    const adoptProviderModels = useCallback((providerId) => {
+        void llmFactory.checkAvailability().then(() => {
+            if (config.ai.provider !== providerId)
+                return;
+            const prov = llmFactory.get(providerId);
+            if (prov?.models?.length && !prov.models.includes(config.ai.model)) {
+                config.ai.model = prov.models[0];
+                setStatusMessage(`Provider: ${providerId} · Model: ${prov.models[0]}`);
+            }
+        }).catch(() => { });
+    }, [config, llmFactory]);
     const applyPickerSelection = useCallback(() => {
         if (!picker)
             return;
@@ -93,13 +124,14 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             llmFactory.setPrimary(item);
             setStatusMessage(`Provider: ${item}`);
             sendMessage(`Provider switched to ${item}`, 'system');
+            adoptProviderModels(item);
         }
         else if (picker.kind === 'theme') {
             applyTheme(config, item);
             setStatusMessage(`Theme: ${item}`);
             sendMessage(`Theme switched to ${item} (this session)`, 'system');
         }
-    }, [picker, config, llmFactory, sendMessage]);
+    }, [picker, config, llmFactory, sendMessage, adoptProviderModels]);
     // Keyboard shortcuts
     useInput((input, key) => {
         if (providerForm && key.escape) {
@@ -207,6 +239,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             config.ai.provider = next.name;
             if (next.model)
                 config.ai.model = next.model;
+            else
+                adoptProviderModels(next.name);
             setStatusMessage(`Provider: ${next.name}`);
             sendMessage(`Custom provider "${next.name}" added and activated (saved to .cod3xrc). Use /models to pick its models.`, 'assistant');
             return;
@@ -372,9 +406,19 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 if (!args.length) {
                     await llmFactory.checkAvailability();
                     const prov = llmFactory.get(config.ai.provider);
-                    const allModels = prov?.models?.length ? prov.models : [config.ai.model];
-                    const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].slice(0, 30);
-                    setPicker({ kind: 'model', items: models, index: 0 });
+                    const fetched = prov?.models?.length ? prov.models : [];
+                    // Provider supersedes model: drop a persisted model that isn't
+                    // in the current provider's list instead of listing it first.
+                    if (fetched.length && !fetched.includes(config.ai.model))
+                        config.ai.model = fetched[0];
+                    const allModels = fetched.length ? fetched : [config.ai.model];
+                    const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].filter(Boolean).slice(0, 30);
+                    if (!models.length) {
+                        sendMessage(`No models available from provider ${config.ai.provider}. Set one with /model <name>.`, 'system');
+                    }
+                    else {
+                        setPicker({ kind: 'model', items: models, index: 0 });
+                    }
                 }
                 else {
                     config.ai.model = args.join(' ');
@@ -419,6 +463,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         llmFactory.setPrimary(target);
                         setStatusMessage(`Provider: ${target}`);
                         sendMessage(`Provider switched to ${target}`, 'system');
+                        adoptProviderModels(target);
                     }
                 }
                 break;
@@ -489,15 +534,18 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     sendMessage(`Unknown command: ${command}.${sugg.length ? ` Did you mean ${sugg.join(', ')}?` : ''} Type /help for available commands.`, 'system');
                 }
         }
-    }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode]);
-    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBanner && (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
-                        const winSize = 10;
+    }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels]);
+    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Header, { projectName: config.name, model: config.ai.model, provider: config.ai.provider, platform: platform.type, version: "4.0.0", mode: mode }), showBanner ? (_jsx(Box, { justifyContent: "center", paddingY: 1, children: _jsx(Text, { color: "green", children: "Cod3x Code v4.0 by CodexHaven \u2014 Type /help for commands" }) })) : (
+            // Keep the banner's 3 rows reserved after it fades so the frame
+            // doesn't jump/shift when the greeting disappears.
+            _jsx(Box, { height: BANNER_ROWS })), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : 'Select theme' }), (() => {
+                        const winSize = pickerWin;
                         const winStart = Math.max(0, Math.min(picker.index - 4, Math.max(0, picker.items.length - winSize)));
                         return picker.items.slice(winStart, winStart + winSize).map((item, vi) => {
                             const i = winStart + vi;
-                            return (_jsxs(Text, { color: i === picker.index ? 'green' : 'gray', children: [i === picker.index ? '❯ ' : '  ', item === '__add__' ? '+ Add custom provider…' : item, (picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''] }, item));
+                            return (_jsxs(Text, { color: i === picker.index ? 'green' : 'gray', children: [i === picker.index ? '❯ ' : '  ', item === '__add__' ? '+ Add custom provider…' : fitText(item, Math.max(8, termWidth - 8)), (picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''] }, item));
                         });
-                    })(), _jsx(Text, { dimColor: true, children: "\u2191\u2193 navigate \u00B7 Enter select \u00B7 Esc cancel" })] })), providerForm && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "yellow", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "yellow", children: ["Add custom provider \u2014 step ", providerForm.step + 1, "/4: ", ['Provider name (e.g. nvidia)', 'Base URL (e.g. https://api.example.com/v1)', 'API key', 'Model (blank = auto-detect via /models)'][providerForm.step]] }), _jsxs(Text, { dimColor: true, children: ["Name: ", providerForm.name || '—', " \u00B7 URL: ", providerForm.baseURL || '—', " \u00B7 Key: ", providerForm.apiKey ? '••••' + providerForm.apiKey.slice(-4) : '—', " \u00B7 Model: ", providerForm.model || '—'] }), _jsx(Text, { dimColor: true, children: "Type the answer below + Enter \u00B7 Esc cancel" })] })), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
+                    })(), _jsx(Text, { dimColor: true, children: "\u2191\u2193 navigate \u00B7 Enter select \u00B7 Esc cancel" })] })), providerForm && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "yellow", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "yellow", children: fitText(`Add custom provider — step ${providerForm.step + 1}/4: ${['Provider name (e.g. nvidia)', 'Base URL (e.g. https://api.example.com/v1)', 'API key', 'Model (blank = auto-detect via /models)'][providerForm.step]}`, Math.max(10, termWidth - 6)) }), _jsx(Text, { dimColor: true, children: fitText(`Name: ${providerForm.name || '—'} · URL: ${providerForm.baseURL || '—'} · Key: ${providerForm.apiKey ? '••••' + providerForm.apiKey.slice(-4) : '—'} · Model: ${providerForm.model || '—'}`, Math.max(10, termWidth - 6)) }), _jsx(Text, { dimColor: true, children: "Type the answer below + Enter \u00B7 Esc cancel" })] })), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
 };
 export default Cod3xApp;
 //# sourceMappingURL=app.js.map

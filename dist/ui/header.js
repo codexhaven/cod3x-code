@@ -1,6 +1,8 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { Box, Text, useStdout } from 'ink';
 import { displayModel, fitText } from './header-utils.js';
+/** Rows this header occupies at a given terminal width (see render below). */
+export const headerRowCount = (width) => (width < 72 ? 11 : 8);
 export const Header = ({ projectName, model, provider, platform, version, mode }) => {
     const { stdout } = useStdout();
     const width = stdout?.columns ?? 80;

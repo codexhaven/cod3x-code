@@ -11,6 +11,9 @@ interface HeaderProps {
   mode: string;
 }
 
+/** Rows this header occupies at a given terminal width (see render below). */
+export const headerRowCount = (width: number): number => (width < 72 ? 11 : 8);
+
 export const Header: React.FC<HeaderProps> = ({ projectName, model, provider, platform, version, mode }) => {
   const { stdout } = useStdout();
   const width = stdout?.columns ?? 80;

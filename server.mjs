@@ -173,7 +173,7 @@ async function initCod3x() {
     const availability = await llmFactory.checkAvailability();
     const available = availability.filter(a => a.available);
     if (available.length === 0) {
-      console.log(`⚠️  No LLM providers available. Set API keys or start opencode-proxy.`);
+      console.log(`⚠️  No LLM providers available. Set COD3X_CUSTOM_BASE_URL/COD3X_CUSTOM_API_KEY or API keys.`);
     } else {
       console.log(`   Available providers: ${available.map(a => a.type).join(', ')}`);
     }

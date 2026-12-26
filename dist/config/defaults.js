@@ -113,8 +113,12 @@ export const defaultConfig = {
         respectGitignore: true,
     },
     ai: {
-        provider: 'opencode-proxy',
-        model: 'claude-sonnet-4',
+        // Default backend is the custom OpenAI-compatible endpoint
+        // (COD3X_CUSTOM_BASE_URL / COD3X_CUSTOM_API_KEY, or a local Ollama
+        // at http://localhost:11434/v1). Model is picked from the endpoint's
+        // /models list when empty (see LLMProviderFactory).
+        provider: 'custom',
+        model: '',
         temperature: 0.7,
         maxTokens: 8192,
         topP: 1.0,
@@ -123,7 +127,6 @@ export const defaultConfig = {
         systemPrompt: '', // Set dynamically by LLMProviderFactory
         fallbackProvider: 'openrouter',
         fallbackModel: 'deepseek-v4-flash-free',
-        opencodeProxyURL: 'http://localhost:6446/v1',
     },
     browser: {
         enabled: true,

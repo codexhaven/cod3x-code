@@ -4,11 +4,11 @@
  * Developed by CodexHaven
  *
  * Provides unified access to all LLM providers with automatic
- * fallback chain. Supports opencode-proxy, Anthropic, OpenAI,
- * OpenRouter, and custom OpenAI-compatible endpoints.
+ * fallback chain. Supports custom OpenAI-compatible endpoints
+ * (the default), Anthropic, OpenAI, OpenRouter, and the local
+ * OpenCode binary.
  * ═══════════════════════════════════════════════════════════════
  */
-import { OpenCodeProxyProvider } from './opencode-proxy.js';
 import { AnthropicProvider } from './anthropic-provider.js';
 import { OpenAIProvider } from './openai-provider.js';
 import { OpenRouterProvider } from './openrouter-provider.js';
@@ -22,14 +22,22 @@ export class LLMProviderFactory {
     constructor(config, logger) {
         this.config = config;
         this.logger = logger;
+        // Legacy configs (and -p opencode-proxy) migrate onto custom,
+        // which is now the only default OpenAI-compatible backend.
+        if (this.config.ai.provider === 'opencode-proxy') {
+            this.config.ai.provider = 'custom';
+            if (this.config.ai.model === 'claude-sonnet-4')
+                this.config.ai.model = '';
+        }
+        if (this.config.ai.fallbackProvider === 'opencode-proxy') {
+            this.config.ai.fallbackProvider = 'custom';
+        }
         this.initializeProviders();
     }
     /**
      * Initialize all available providers
      */
     initializeProviders() {
-        // Primary: OpenCode Free Proxy (default)
-        this.providers.set('opencode-proxy', new OpenCodeProxyProvider(this.config.ai.opencodeProxyURL, this.config.ai.customApiKey, this.logger));
         // Anthropic (direct API)
         this.providers.set('anthropic', new AnthropicProvider(process.env.ANTHROPIC_API_KEY, undefined, this.logger));
         // OpenAI (direct API)
@@ -50,20 +58,19 @@ export class LLMProviderFactory {
         }
         // Local OpenCode binary (no proxy/key needed, incl. free models)
         this.providers.set('opencode-local', new OpencodeLocalProvider(undefined, this.logger));
-        // Build fallback chain: primary -> fallback -> opencode-local -> opencode-proxy -> custom
+        // Build fallback chain: primary -> fallback -> custom -> opencode-local
         this.fallbackChain = [
             this.config.ai.provider,
             this.config.ai.fallbackProvider || 'openrouter',
-            'opencode-local',
-            'opencode-proxy',
             'custom',
+            'opencode-local',
         ].filter((v, i, a) => a.indexOf(v) === i);
     }
     /**
      * Get the primary provider
      */
     getPrimary() {
-        return this.providers.get(this.config.ai.provider) || this.providers.get('opencode-proxy');
+        return this.providers.get(this.config.ai.provider) || this.providers.get('custom');
     }
     /**
      * Get a specific provider by type
@@ -92,7 +99,42 @@ export class LLMProviderFactory {
                 results.push({ type, available: false });
             }
         }
+        // Empty model (the custom default) = first model the endpoint offers.
+        const primary = this.getPrimary();
+        if (!this.config.ai.model && primary.models?.length) {
+            this.config.ai.model = primary.models[0];
+        }
         return results;
+    }
+    /** Resolve the model for one provider attempt. Empty model (primary
+     *  only) auto-picks the provider's first known model and persists it.
+     *  Fallback attempts never inherit a stale model name from another
+     *  provider — they use their own first known model instead. */
+    async optsFor(provider, opts, isPrimary) {
+        if (!opts.model) {
+            try {
+                if (!provider.models?.length)
+                    await provider.isAvailable();
+            }
+            catch { /* fall through with whatever models we have */ }
+            if (provider.models?.length) {
+                if (isPrimary)
+                    this.config.ai.model = provider.models[0];
+                return { ...opts, model: provider.models[0] };
+            }
+            return opts;
+        }
+        if (!isPrimary) {
+            try {
+                if (!provider.models?.length)
+                    await provider.isAvailable();
+            }
+            catch { /* ignore */ }
+            if (provider.models?.length && !provider.models.includes(opts.model)) {
+                return { ...opts, model: provider.models[0] };
+            }
+        }
+        return opts;
     }
     /**
      * Send a chat message with automatic fallback
@@ -106,7 +148,7 @@ export class LLMProviderFactory {
                 continue;
             try {
                 this.logger.debug(`Trying provider: ${providerType}`);
-                const result = await provider.chat(messages, opts);
+                const result = await provider.chat(messages, await this.optsFor(provider, opts, providerType === this.config.ai.provider));
                 this.logger.info(`Provider ${providerType} succeeded`);
                 return result;
             }
@@ -117,8 +159,7 @@ export class LLMProviderFactory {
                 continue;
             }
         }
-        throw new Error(`All LLM providers failed:\n${errors.join('\n')}\n\nPlease check:\n1. OpenCode proxy is running: npm install -g opencode-free-proxy
-2. Or set API keys in .env file (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY)`);
+        throw new Error(`All LLM providers failed:\n${errors.join('\n')}\n\nPlease check:\n1. Custom endpoint: COD3X_CUSTOM_BASE_URL + COD3X_CUSTOM_API_KEY are set and reachable (e.g. https://integrate.api.nvidia.com/v1), then pick a model with /models\n2. Or set API keys in .env file (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY)`);
     }
     /**
      * Stream a response with automatic fallback
@@ -132,7 +173,7 @@ export class LLMProviderFactory {
                 continue;
             try {
                 this.logger.debug(`Trying streaming provider: ${providerType}`);
-                const result = await provider.stream(messages, onToken, opts);
+                const result = await provider.stream(messages, onToken, await this.optsFor(provider, opts, providerType === this.config.ai.provider));
                 return result;
             }
             catch (error) {
@@ -146,10 +187,24 @@ export class LLMProviderFactory {
     }
     /** Switch the primary provider (rebuilds the fallback order). */
     setPrimary(type) {
+        if (type === 'opencode-proxy')
+            type = 'custom';
         if (!this.providers.has(type))
             throw new Error(`Unknown provider: ${type}`);
         this.config.ai.provider = type;
         this.fallbackChain = [type, ...this.fallbackChain.filter((t) => t !== type)];
+        // Provider supersedes model: a model persisted from the previous
+        // provider (e.g. an NVIDIA id after switching to OpenAI) must not
+        // carry over. Adopt the new provider's first known model; if its
+        // list isn't fetched yet, clear so the first /models fetch picks one.
+        const prov = this.providers.get(type);
+        if (prov.models?.length) {
+            if (!prov.models.includes(this.config.ai.model))
+                this.config.ai.model = prov.models[0];
+        }
+        else {
+            this.config.ai.model = '';
+        }
     }
     /** Register a user-added OpenAI-compatible provider at runtime. */
     registerCustom(name, baseURL, apiKey, model) {

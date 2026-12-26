@@ -27,7 +27,7 @@ async function postinstall() {
         name: 'default-environment',
         version: '1.0.0',
         platform: { type: 'termux', autoDetect: true },
-        ai: { provider: 'opencode-proxy', model: 'claude-sonnet-4' },
+        ai: { provider: 'custom' },
         features: { swarmAgents: true, browser: true, debugTrail: true },
         by: 'CodexHaven Cod3x Code v4.0',
       };

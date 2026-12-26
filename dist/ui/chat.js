@@ -1,4 +1,4 @@
-import { jsxs as _jsxs, jsx as _jsx } from "react/jsx-runtime";
+import { jsxs as _jsxs, jsx as _jsx, Fragment as _Fragment } from "react/jsx-runtime";
 /**
  * ═══════════════════════════════════════════════════════════════
  * Enhanced Chat Interface - Cod3x Code v4.0
@@ -8,17 +8,235 @@ import { jsxs as _jsxs, jsx as _jsx } from "react/jsx-runtime";
  * browser integration, and debug trail visualization
  * ═══════════════════════════════════════════════════════════════
  */
-import React, { useState, useCallback } from 'react';
-import { Box, Text, useInput, useStdout } from 'ink';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { Box, Text, useInput, useStdout, useStdin } from 'ink';
 import { filterCommands } from './slash-commands.js';
-export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, }) => {
+import { fitText } from './header-utils.js';
+/** Composer is always exactly this many content rows tall (plus borders),
+ *  so typing more lines scrolls inside the box instead of growing it and
+ *  reflowing the whole frame (the twitch/shake users saw). The height
+ *  adapts to small terminals via inputRowsForHeight(). */
+export const inputRowsForHeight = (rows) => (rows < 26 ? 2 : rows < 34 ? 3 : 4);
+/**
+ * Split a raw stdin chunk into individual key tokens.
+ *
+ * Ink's useInput parses a whole chunk as ONE keypress (see its docs:
+ * pasted text arrives as a single callback), so fast typing, tmux
+ * send-keys, or a terminal coalescing reads loses keys after the first.
+ * Worse, Ink maps '\x7f' — the Backspace/DEL key on Termux and most
+ * terminals — to forward-delete, so at end-of-line "Del" did nothing.
+ * Reading raw stdin lets us process every token and tell '\x7f'
+ * (backspace) apart from ESC[3~ (forward delete).
+ * A trailing incomplete escape sequence is returned as `rest` to be
+ * prepended to the next chunk.
+ */
+function tokenizeChunk(text) {
+    const tokens = [];
+    let rest = '';
+    let i = 0;
+    while (i < text.length) {
+        const ch = text[i];
+        const code = text.charCodeAt(i);
+        if (ch === '\x1b') {
+            if (i + 1 >= text.length) {
+                rest = text.slice(i);
+                break;
+            }
+            const next = text[i + 1];
+            if (next === '[') {
+                let j = i + 2;
+                while (j < text.length && !(text.charCodeAt(j) >= 0x40 && text.charCodeAt(j) <= 0x7e))
+                    j++;
+                if (j >= text.length) {
+                    rest = text.slice(i);
+                    break;
+                }
+                const final = text[j];
+                const parts = text.slice(i + 2, j).split(';').map((p) => parseInt(p, 10) || 0);
+                const mod = parts[1] || 0;
+                const key = {};
+                if (mod === 2)
+                    key.shift = true;
+                else if (mod === 3)
+                    key.meta = true;
+                else if (mod === 4) {
+                    key.shift = true;
+                    key.meta = true;
+                }
+                else if (mod === 5 || mod === 6) {
+                    key.ctrl = true;
+                    if (mod === 6)
+                        key.shift = true;
+                }
+                else if (mod === 7) {
+                    key.meta = true;
+                    key.ctrl = true;
+                }
+                else if (mod >= 8) {
+                    key.shift = true;
+                    key.meta = true;
+                    key.ctrl = true;
+                }
+                switch (final) {
+                    case 'A':
+                        key.upArrow = true;
+                        break;
+                    case 'B':
+                        key.downArrow = true;
+                        break;
+                    case 'C':
+                        key.rightArrow = true;
+                        break;
+                    case 'D':
+                        key.leftArrow = true;
+                        break;
+                    case 'H':
+                        key.home = true;
+                        break;
+                    case 'F':
+                        key.end = true;
+                        break;
+                    case 'Z':
+                        key.tab = true;
+                        key.shift = true;
+                        break;
+                    case '~': {
+                        const c = parts[0];
+                        if (c === 3)
+                            key.delete = true;
+                        else if (c === 1 || c === 7)
+                            key.home = true;
+                        else if (c === 4 || c === 8)
+                            key.end = true;
+                        else if (c === 5)
+                            key.pageUp = true;
+                        else if (c === 6)
+                            key.pageDown = true;
+                        break;
+                    }
+                    default: break; // bracketed-paste markers etc: token ignored downstream
+                }
+                tokens.push({ raw: text.slice(i, j + 1), key });
+                i = j + 1;
+                continue;
+            }
+            if (next === 'O') {
+                if (i + 2 >= text.length) {
+                    rest = text.slice(i);
+                    break;
+                }
+                const f = text[i + 2];
+                const key = {};
+                if (f === 'A')
+                    key.upArrow = true;
+                else if (f === 'B')
+                    key.downArrow = true;
+                else if (f === 'C')
+                    key.rightArrow = true;
+                else if (f === 'D')
+                    key.leftArrow = true;
+                else if (f === 'H')
+                    key.home = true;
+                else if (f === 'F')
+                    key.end = true;
+                tokens.push({ raw: text.slice(i, i + 3), key });
+                i += 3;
+                continue;
+            }
+            // ESC + char = Alt/Meta+char (ESC+DEL = meta-backspace)
+            tokens.push({
+                raw: text.slice(i, i + 2),
+                key: next === '\x7f' ? { meta: true, backspace: true } : { meta: true },
+            });
+            i += 2;
+            continue;
+        }
+        if (ch === '\r') {
+            tokens.push({ raw: ch, key: { return: true } });
+            i++;
+            continue;
+        }
+        if (ch === '\n') {
+            tokens.push({ raw: ch, key: { return: true, ctrl: true } });
+            i++;
+            continue;
+        }
+        if (ch === '\t') {
+            tokens.push({ raw: ch, key: { tab: true } });
+            i++;
+            continue;
+        }
+        if (ch === '\x7f' || ch === '\x08') {
+            tokens.push({ raw: ch, key: { backspace: true } });
+            i++;
+            continue;
+        }
+        if (code < 0x20) {
+            tokens.push({ raw: String.fromCharCode(code + 96), key: { ctrl: true } });
+            i++;
+            continue;
+        }
+        // Printable run until the next control/escape byte (paste = one insert).
+        let j = i + 1;
+        while (j < text.length) {
+            const c = text.charCodeAt(j);
+            if (c < 0x20 || c === 0x7f)
+                break;
+            j++;
+        }
+        tokens.push({ raw: text.slice(i, j), key: {} });
+        i = j;
+    }
+    return { tokens, rest };
+}
+/** Approx rendered line count of text hard-wrapped at `width` columns. */
+function wrappedLineCount(text, width) {
+    const w = Math.max(1, width);
+    return text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / w)), 0);
+}
+/** Last `maxLines` wrapped lines of `text` — used to clip one oversized
+ *  message so the frame can never exceed the terminal height. */
+function tailWrappedLines(text, width, maxLines) {
+    const w = Math.max(1, width);
+    const lines = [];
+    for (const para of text.split('\n')) {
+        if (para.length === 0) {
+            lines.push('');
+            continue;
+        }
+        for (let i = 0; i < para.length; i += w)
+            lines.push(para.slice(i, i + w));
+    }
+    return lines.slice(-Math.max(1, maxLines)).join('\n');
+}
+export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, }) => {
     const [input, setInput] = useState('');
     const [cursor, setCursor] = useState(0);
     const [history, setHistory] = useState([]);
     const [historyIndex, setHistoryIndex] = useState(-1);
     const [paletteIndex, setPaletteIndex] = useState(0);
+    // Ref mirrors of the editing state. Ink can deliver several keypresses
+    // from one stdin chunk before React re-renders, so a handler reading the
+    // state values above sees the same stale cursor/input for every key in
+    // the chunk (e.g. ←← collapsed to one move, making Delete remove the
+    // wrong character). All mutations go through the refs synchronously and
+    // mirror into state for rendering.
+    const inputRef = useRef('');
+    const cursorRef = useRef(0);
+    const historyRef = useRef([]);
+    const historyIndexRef = useRef(-1);
+    const paletteIndexRef = useRef(0);
+    // Raw-stdin token handling (see tokenizeChunk). rawHandledRef disables
+    // the Ink useInput fallback once the raw listener is attached.
+    const rawHandledRef = useRef(false);
+    const escBufferRef = useRef('');
+    const escTimerRef = useRef(null);
+    const processTokenRef = useRef(() => { });
     const { stdout } = useStdout();
+    const { stdin } = useStdin();
     const termWidth = stdout?.columns ?? 80;
+    const termHeight = stdout?.rows ?? 24;
+    const INPUT_ROWS = inputRowsForHeight(termHeight);
     const innerWidth = Math.max(10, termWidth - 6);
     const suggestions = filterCommands(input);
     const paletteOpen = suggestions.length > 0 && !pickerActive;
@@ -48,41 +266,140 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         }
     }
     const cursorCol = cursor - rows[cursorRowIdx].start;
-    const winStart = rows.length > 6 ? Math.max(0, Math.min(cursorRowIdx - 5, rows.length - 6)) : 0;
-    const visibleRows = rows.slice(winStart, winStart + 6);
+    const winStart = rows.length > INPUT_ROWS
+        ? Math.max(0, Math.min(cursorRowIdx - (INPUT_ROWS - 1), rows.length - INPUT_ROWS))
+        : 0;
+    const visibleRows = rows.slice(winStart, winStart + INPUT_ROWS);
+    // ─── Frame budget ───
+    // Everything rendered must fit inside termHeight. If messages (or the
+    // palette/trail/thinking panels) push the frame past the terminal
+    // height, the terminal scrolls and Ink's redraw shakes. So: fixed
+    // composer height + a line budget for messages = remaining rows.
+    // paletteOpen/suggestions here are render-state; the ref-state handler
+    // below keeps editing correct regardless.
+    const thinkingRows = (isThinking ? 3 : 0) + (isStreaming ? 3 : 0);
+    const composerRows = INPUT_ROWS + 2 + 1; // box borders + hint line
+    // Panels (palette/trail) get only the rows actually left after chrome +
+    // composer; otherwise opening the palette overflows small terminals
+    // and the header scrolls off (shake). paletteItems additionally bounds
+    // the rendered slice.
+    const availForPanels = Math.max(0, termHeight - (chromeRows ?? 11) - composerRows - thinkingRows - 2);
+    const paletteItems = paletteOpen ? Math.max(1, Math.min(8, suggestions.length, availForPanels - 4)) : 0;
+    const paletteRows = paletteOpen ? paletteItems + 4 : 0;
+    const trailItems = trail?.steps?.length
+        ? Math.max(1, Math.min(5, trail.steps.length, availForPanels - paletteRows - 5))
+        : 0;
+    const trailRows = trail?.steps?.length ? trailItems + 5 : 0;
+    const paletteStart = paletteOpen
+        ? Math.max(0, Math.min(paletteIndex - (paletteItems - 1), Math.max(0, suggestions.length - paletteItems)))
+        : 0;
+    const messageBudget = Math.max(1, termHeight - (chromeRows ?? 11) - composerRows - paletteRows - trailRows - thinkingRows - 4);
+    const messageLineCost = (m) => {
+        const w = Math.max(10, termWidth - 4);
+        const title = m.role === 'user' || m.role === 'assistant' ? 1 : 0;
+        return title + wrappedLineCount(m.content, w);
+    };
+    const visibleMessages = [];
+    {
+        let used = 0;
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const cost = messageLineCost(messages[i]);
+            if (visibleMessages.length === 0 && cost > messageBudget) {
+                // Newest message alone overflows: show its tail within budget.
+                const title = messages[i].role === 'user' || messages[i].role === 'assistant' ? 1 : 0;
+                visibleMessages.unshift({
+                    ...messages[i],
+                    content: tailWrappedLines(messages[i].content, Math.max(10, termWidth - 4), Math.max(1, messageBudget - title)),
+                });
+                break;
+            }
+            if (used + cost > messageBudget)
+                break;
+            visibleMessages.unshift(messages[i]);
+            used += cost;
+        }
+    }
+    const hiddenCount = messages.length - visibleMessages.length;
+    const setCursorBoth = useCallback((pos) => {
+        const clamped = Math.max(0, Math.min(pos, inputRef.current.length));
+        cursorRef.current = clamped;
+        setCursor(clamped);
+    }, []);
     const setInputCursor = useCallback((v, pos) => {
+        inputRef.current = v;
+        const clamped = Math.max(0, Math.min(pos, v.length));
+        cursorRef.current = clamped;
+        paletteIndexRef.current = 0;
         setInput(v);
-        setCursor(Math.max(0, Math.min(pos, v.length)));
+        setCursor(clamped);
         setPaletteIndex(0);
     }, []);
     const insertText = useCallback((t) => {
         const clean = t.replace(/\r/g, '');
         if (!clean)
             return;
-        setInputCursor(input.slice(0, cursor) + clean + input.slice(cursor), cursor + clean.length);
-    }, [input, cursor, setInputCursor]);
-    const lineStart = () => (cursor === 0 ? 0 : input.lastIndexOf('\n', cursor - 1) + 1);
+        const cur = cursorRef.current;
+        const v = inputRef.current;
+        setInputCursor(v.slice(0, cur) + clean + v.slice(cur), cur + clean.length);
+    }, [setInputCursor]);
+    const lineStart = () => (cursorRef.current === 0 ? 0 : inputRef.current.lastIndexOf('\n', cursorRef.current - 1) + 1);
     const lineEnd = () => {
-        const i = input.indexOf('\n', cursor);
-        return i === -1 ? input.length : i;
+        const i = inputRef.current.indexOf('\n', cursorRef.current);
+        return i === -1 ? inputRef.current.length : i;
     };
+    const computeRows = useCallback((value) => {
+        const out = [];
+        let offset = 0;
+        for (const logical of value.split('\n')) {
+            if (logical.length === 0) {
+                out.push({ text: '', start: offset });
+            }
+            else {
+                for (let i = 0; i < logical.length; i += innerWidth) {
+                    out.push({ text: logical.slice(i, i + innerWidth), start: offset + i });
+                }
+            }
+            offset += logical.length + 1;
+        }
+        if (out.length === 0)
+            out.push({ text: '', start: 0 });
+        return out;
+    }, [innerWidth]);
     const moveVertical = (dir) => {
-        const target = rows[cursorRowIdx + dir];
+        const curRows = computeRows(inputRef.current);
+        const cur = cursorRef.current;
+        let idx = curRows.length - 1;
+        for (let i = 0; i < curRows.length; i++) {
+            if (cur >= curRows[i].start && cur <= curRows[i].start + curRows[i].text.length) {
+                idx = i;
+                break;
+            }
+        }
+        const target = curRows[idx + dir];
         if (!target)
             return false;
-        setCursor(target.start + Math.min(cursorCol, target.text.length));
+        const col = cur - curRows[idx].start;
+        setCursorBoth(target.start + Math.min(col, target.text.length));
         return true;
     };
     const submitInput = useCallback(async (override) => {
-        const value = override ?? input;
+        const value = override ?? inputRef.current;
         if (!value.trim())
             return;
+        inputRef.current = '';
+        cursorRef.current = 0;
+        paletteIndexRef.current = 0;
+        historyRef.current = [...historyRef.current, value];
+        historyIndexRef.current = -1;
         setInput('');
         setCursor(0);
-        setHistory((prev) => [...prev, value]);
+        setPaletteIndex(0);
+        setHistory(historyRef.current);
         setHistoryIndex(-1);
         const trimmed = value.trim();
         if (trimmed === '/') {
+            inputRef.current = '/';
+            cursorRef.current = 1;
             setInput('/');
             setCursor(1);
             return;
@@ -94,28 +411,43 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         else {
             await onSendMessage(value);
         }
-    }, [input, onSendMessage, onSlashCommand]);
-    useInput((raw, key) => {
+    }, [onSendMessage, onSlashCommand]);
+    // One key token at a time. Called per-token from the raw stdin listener
+    // (batched chunks split into tokens) or, on non-TTY stdin, from Ink's
+    // useInput fallback below. All state reads go through refs so tokens in
+    // the same chunk compose correctly.
+    const processToken = (raw, key) => {
         if (pickerActive)
             return;
-        if (paletteOpen) {
+        // Ctrl+C is handled by Ink/App (app.tsx useInput + handleExit), not
+        // here, to avoid double-exit from the raw stream also seeing it.
+        const curInput = inputRef.current;
+        const curCursor = cursorRef.current;
+        const curSuggestions = filterCommands(curInput);
+        const curPaletteOpen = curSuggestions.length > 0 && !pickerActive;
+        const isDelete = key.delete || raw === '\x1b[3~' || /^\x1b\[3[;\d]*~$/.test(raw || '');
+        if (curPaletteOpen) {
             if (key.upArrow) {
-                setPaletteIndex((i) => (i - 1 + suggestions.length) % suggestions.length);
+                const next = (paletteIndexRef.current - 1 + curSuggestions.length) % curSuggestions.length;
+                paletteIndexRef.current = next;
+                setPaletteIndex(next);
                 return;
             }
             if (key.downArrow) {
-                setPaletteIndex((i) => (i + 1) % suggestions.length);
+                const next = (paletteIndexRef.current + 1) % curSuggestions.length;
+                paletteIndexRef.current = next;
+                setPaletteIndex(next);
                 return;
             }
             if (key.tab) {
-                const c = suggestions[Math.min(paletteIndex, suggestions.length - 1)];
+                const c = curSuggestions[Math.min(paletteIndexRef.current, curSuggestions.length - 1)];
                 if (c)
                     setInputCursor('/' + c.name + (c.args ? ' ' : ''), ('/' + c.name + (c.args ? ' ' : '')).length);
                 return;
             }
             if (key.return) {
-                const c = suggestions[Math.min(paletteIndex, suggestions.length - 1)];
-                const typed = input.slice(1).toLowerCase();
+                const c = curSuggestions[Math.min(paletteIndexRef.current, curSuggestions.length - 1)];
+                const typed = curInput.slice(1).toLowerCase();
                 const exact = c && (c.name === typed || c.aliases?.includes(typed));
                 if (c && !exact) {
                     // Half-typed or misspelled command: accept the highlighted
@@ -144,42 +476,42 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             return;
         }
         if (key.backspace) {
-            if (cursor > 0)
-                setInputCursor(input.slice(0, cursor - 1) + input.slice(cursor), cursor - 1);
+            if (curCursor > 0)
+                setInputCursor(curInput.slice(0, curCursor - 1) + curInput.slice(curCursor), curCursor - 1);
             return;
         }
-        if (key.delete) {
-            if (cursor < input.length)
-                setInputCursor(input.slice(0, cursor) + input.slice(cursor + 1), cursor);
+        if (isDelete) {
+            if (curCursor < curInput.length)
+                setInputCursor(curInput.slice(0, curCursor) + curInput.slice(curCursor + 1), curCursor);
             return;
         }
         if (key.leftArrow) {
             if (key.meta) {
-                const before = input.slice(0, cursor).replace(/\s+$/, '');
+                const before = curInput.slice(0, curCursor).replace(/\s+$/, '');
                 const idx = Math.max(before.lastIndexOf(' '), before.lastIndexOf('\n'));
-                setCursor(idx + 1);
+                setCursorBoth(idx + 1);
             }
             else {
-                setCursor(Math.max(0, cursor - 1));
+                setCursorBoth(curCursor - 1);
             }
             return;
         }
         if (key.rightArrow) {
             if (key.meta) {
-                const m = input.slice(cursor).match(/^\s*\S+\s*/);
-                setCursor(m ? cursor + m[0].length : input.length);
+                const m = curInput.slice(curCursor).match(/^\s*\S+\s*/);
+                setCursorBoth(m ? curCursor + m[0].length : curInput.length);
             }
             else {
-                setCursor(Math.min(input.length, cursor + 1));
+                setCursorBoth(curCursor + 1);
             }
             return;
         }
         if (key.home || (key.ctrl && raw === 'a')) {
-            setCursor(lineStart());
+            setCursorBoth(lineStart());
             return;
         }
         if (key.end || (key.ctrl && raw === 'e')) {
-            setCursor(lineEnd());
+            setCursorBoth(lineEnd());
             return;
         }
         if (key.ctrl && raw === 'u') {
@@ -188,47 +520,106 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         }
         if (key.ctrl && raw === 'k') {
             const e = lineEnd();
-            setInputCursor(input.slice(0, cursor) + input.slice(e), cursor);
+            setInputCursor(curInput.slice(0, curCursor) + curInput.slice(e), curCursor);
             return;
         }
         if (key.upArrow) {
             if (moveVertical(-1))
                 return;
-            if (history.length > 0) {
-                const newIndex = historyIndex === -1 ? history.length - 1 : Math.max(0, historyIndex - 1);
+            if (historyRef.current.length > 0) {
+                const newIndex = historyIndexRef.current === -1 ? historyRef.current.length - 1 : Math.max(0, historyIndexRef.current - 1);
+                historyIndexRef.current = newIndex;
                 setHistoryIndex(newIndex);
-                setInputCursor(history[newIndex], history[newIndex].length);
+                setInputCursor(historyRef.current[newIndex], historyRef.current[newIndex].length);
             }
             return;
         }
         if (key.downArrow) {
             if (moveVertical(1))
                 return;
-            if (historyIndex !== -1) {
-                const newIndex = historyIndex + 1;
-                if (newIndex >= history.length) {
+            if (historyIndexRef.current !== -1) {
+                const newIndex = historyIndexRef.current + 1;
+                if (newIndex >= historyRef.current.length) {
+                    historyIndexRef.current = -1;
                     setHistoryIndex(-1);
                     setInputCursor('', 0);
                 }
                 else {
+                    historyIndexRef.current = newIndex;
                     setHistoryIndex(newIndex);
-                    setInputCursor(history[newIndex], history[newIndex].length);
+                    setInputCursor(historyRef.current[newIndex], historyRef.current[newIndex].length);
                 }
             }
             return;
         }
-        if (raw && !key.ctrl && !key.meta) {
+        if (raw && !key.ctrl && !key.meta && !raw.startsWith('\x1b') && !/[\u0000-\u001f\u007f]/.test(raw)) {
             insertText(raw);
         }
+    };
+    processTokenRef.current = processToken;
+    // Fallback for non-TTY stdin (pipes/automation), where raw mode and the
+    // raw listener below aren't available. Ink parses one keypress per
+    // chunk here; the raw path is what interactive terminals use.
+    useInput((raw, key) => {
+        if (rawHandledRef.current)
+            return;
+        processTokenRef.current(raw, key);
     });
-    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [messages.length > 12 && (_jsxs(Text, { dimColor: true, children: ["\u2026 ", messages.length - 12, " earlier messages hidden in TUI (full session kept in memory)"] })), messages.slice(-12).map((msg, idx) => (_jsx(MessageBubble, { message: msg, config: config }, idx))), isThinking && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }) })), isStreaming && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsx(Text, { color: "cyan", children: "Streaming..." }) })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-5).map((step, i) => (_jsxs(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: [step.type, ": ", step.description.slice(0, 60)] }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(0, 8).map((c, i) => (_jsxs(Text, { color: i === paletteIndex ? 'green' : 'gray', children: [i === paletteIndex ? '❯ ' : '  ', "/", c.name, c.args ? ` ${c.args}` : '', " \u2014 ", c.description] }, c.name))), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { borderStyle: "single", borderColor: "cyan", paddingX: 1, flexDirection: "column", children: input === '' ? (_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [isThinking ? '...' : '>', " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: "Ask Cod3x anything... (/help for commands)" })] })) : (visibleRows.map((row, vi) => {
+    // Raw stdin: split every chunk into key tokens so batched keys (fast
+    // typing, tmux send-keys, paste) each take effect, and '\x7f' means
+    // backspace while ESC[3~ means forward-delete (Ink conflates both).
+    // App-level shortcuts (picker nav, Ctrl+L/O/S/T) still run through
+    // Ink's own useInput in app.tsx on the same stream.
+    useEffect(() => {
+        if (!stdin || !stdin.isTTY)
+            return;
+        rawHandledRef.current = true;
+        const onData = (chunk) => {
+            const text = escBufferRef.current + (Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
+            escBufferRef.current = '';
+            if (escTimerRef.current) {
+                clearTimeout(escTimerRef.current);
+                escTimerRef.current = null;
+            }
+            const { tokens, rest } = tokenizeChunk(text);
+            escBufferRef.current = rest;
+            for (const tok of tokens)
+                processTokenRef.current(tok.raw, tok.key);
+            if (rest) {
+                // Incomplete escape sequence: flush as a bare Escape shortly,
+                // in case it really was the Escape key split across reads.
+                escTimerRef.current = setTimeout(() => {
+                    escBufferRef.current = '';
+                    escTimerRef.current = null;
+                    processTokenRef.current('\x1b', { escape: true });
+                }, 50);
+            }
+        };
+        stdin.on('data', onData);
+        return () => {
+            stdin.off('data', onData);
+            rawHandledRef.current = false;
+            escBufferRef.current = '';
+            if (escTimerRef.current) {
+                clearTimeout(escTimerRef.current);
+                escTimerRef.current = null;
+            }
+        };
+    }, [stdin]);
+    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenCount > 0 && (_jsxs(Text, { dimColor: true, children: ["\u2026 ", hiddenCount, " earlier messages hidden"] })), visibleMessages.map((msg, idx) => (_jsx(MessageBubble, { message: msg, config: config }, idx))), isThinking && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }) })), isStreaming && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsx(Text, { color: "cyan", children: "Streaming..." }) })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
+                        const gi = paletteStart + i;
+                        return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));
+                    }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { borderStyle: "single", borderColor: "cyan", paddingX: 1, flexDirection: "column", height: INPUT_ROWS + 2, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [isThinking ? '...' : '>', " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText('Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
+                    const row = visibleRows[vi];
+                    if (!row)
+                        return _jsx(Text, { children: " " }, vi);
                     const globalIdx = winStart + vi;
                     const isCursorRow = globalIdx === cursorRowIdx;
                     const before = isCursorRow ? row.text.slice(0, cursorCol) : row.text;
                     const cursorChar = isCursorRow ? (row.text[cursorCol] ?? ' ') : '';
                     const after = isCursorRow ? row.text.slice(cursorCol + 1) : '';
-                    return (_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [globalIdx === 0 ? '>' : ' ', " "] }), before, isCursorRow && _jsx(Text, { inverse: true, children: cursorChar }), after] }, globalIdx));
-                })) }), _jsx(Text, { dimColor: true, children: "Enter send \u00B7 Ctrl+J new line \u00B7 \u2191\u2193 history/cursor \u00B7 Ctrl+U clear \u00B7 Ctrl+A/E line home/end" })] }));
+                    return (_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [globalIdx === 0 ? '>' : ' ', " "] }), before, isCursorRow && _jsx(Text, { inverse: true, children: cursorChar }), after] }, vi));
+                })) }), _jsx(Text, { dimColor: true, children: fitText('Enter send · Ctrl+J new line · ↑↓ history/cursor · Ctrl+U clear · Ctrl+A/E line home/end', Math.max(10, termWidth)) })] }));
 };
 const MessageBubble = ({ message, config }) => {
     const colors = config.ui.colors;

@@ -42,19 +42,36 @@ export const doctorCommand = {
         catch {
             checks.push({ name: 'OpenCode', status: 'warn', message: 'Not found on PATH — install OpenCode or use the opencode-local provider with COD3X_OPENCODE_BIN' });
         }
-        // opencode-free-proxy
+        // Custom OpenAI-compatible endpoint (the default provider)
+        const customBase = process.env.COD3X_CUSTOM_BASE_URL || 'http://localhost:11434/v1';
         try {
-            const http = await import('http');
-            await new Promise((resolve, reject) => {
-                const req = http.request({ hostname: 'localhost', port: 6446, path: '/v1/models', method: 'GET', timeout: 3000 }, (res) => resolve());
-                req.on('error', () => reject());
-                req.on('timeout', () => { req.destroy(); reject(); });
+            const url = new URL(customBase + '/models');
+            const clientMod = await import(url.protocol === 'https:' ? 'https' : 'http');
+            const headers = {};
+            if (process.env.COD3X_CUSTOM_API_KEY)
+                headers.Authorization = `Bearer ${process.env.COD3X_CUSTOM_API_KEY}`;
+            const ok = await new Promise((resolve) => {
+                const req = clientMod.request({
+                    hostname: url.hostname,
+                    port: url.port || (url.protocol === 'https:' ? 443 : 80),
+                    path: url.pathname,
+                    method: 'GET',
+                    headers,
+                    timeout: 3000,
+                }, (res) => resolve(res.statusCode === 200));
+                req.on('error', () => resolve(false));
+                req.on('timeout', () => { req.destroy(); resolve(false); });
                 req.end();
             });
-            checks.push({ name: 'opencode-proxy', status: 'ok', message: 'Running on localhost:6446' });
+            if (ok) {
+                checks.push({ name: 'Custom API', status: 'ok', message: `Reachable at ${customBase}` });
+            }
+            else {
+                checks.push({ name: 'Custom API', status: 'warn', message: `Not reachable at ${customBase} — set COD3X_CUSTOM_BASE_URL/COD3X_CUSTOM_API_KEY` });
+            }
         }
         catch {
-            checks.push({ name: 'opencode-proxy', status: 'warn', message: 'Not running. Install: github.com/sionex-code/opencode-proxy-api' });
+            checks.push({ name: 'Custom API', status: 'warn', message: `Bad COD3X_CUSTOM_BASE_URL: ${customBase}` });
         }
         // .cod3xrc
         try {
