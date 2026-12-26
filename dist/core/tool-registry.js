@@ -89,12 +89,6 @@ import * as scrapeContent from '../tools/browser/scrape.js';
 import * as screenshotPage from '../tools/browser/screenshot.js';
 import * as clickElement from '../tools/browser/click.js';
 import * as fillForm from '../tools/browser/fill-form.js';
-// ─── Debug Tools (5) ───
-import * as trailStart from '../tools/debug/trail-start.js';
-import * as trailStop from '../tools/debug/trail-stop.js';
-import * as setBreakpoint from '../tools/debug/set-breakpoint.js';
-import * as inspectVariable from '../tools/debug/inspect-variable.js';
-import * as stackTrace from '../tools/debug/stack-trace.js';
 export class ToolRegistry {
     tools = new Map();
     context;
@@ -391,12 +385,6 @@ export class ToolRegistry {
         this.register(clickElement.definition);
         this.register(fillForm.definition);
         this.register(obscuraFetch.definition);
-        // Debug (5)
-        this.register(trailStart.definition);
-        this.register(trailStop.definition);
-        this.register(setBreakpoint.definition);
-        this.register(inspectVariable.definition);
-        this.register(stackTrace.definition);
     }
     getCount() {
         return this.tools.size;

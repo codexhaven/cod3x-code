@@ -105,13 +105,6 @@ import * as screenshotPage from '@tools/browser/screenshot';
 import * as clickElement from '@tools/browser/click';
 import * as fillForm from '@tools/browser/fill-form';
 
-// ─── Debug Tools (5) ───
-import * as trailStart from '@tools/debug/trail-start';
-import * as trailStop from '@tools/debug/trail-stop';
-import * as setBreakpoint from '@tools/debug/set-breakpoint';
-import * as inspectVariable from '@tools/debug/inspect-variable';
-import * as stackTrace from '@tools/debug/stack-trace';
-
 export class ToolRegistry implements IToolRegistry {
   private tools: Map<string, ToolDefinition> = new Map();
   private context: ToolContext;
@@ -444,12 +437,6 @@ export class ToolRegistry implements IToolRegistry {
     this.register(fillForm.definition);
     this.register(obscuraFetch.definition);
 
-    // Debug (5)
-    this.register(trailStart.definition);
-    this.register(trailStop.definition);
-    this.register(setBreakpoint.definition);
-    this.register(inspectVariable.definition);
-    this.register(stackTrace.definition);
   }
 
   getCount(): number {

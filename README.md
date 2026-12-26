@@ -104,11 +104,9 @@ cod3x
 # Or use the alias
 c3
 
-# Execute with swarm agents
-cod3x swarm "Refactor the auth module with proper error handling and add tests"
-
-# Run a specific agent
-cod3x agent debugger "Fix the login timeout bug"
+# One Cod3x: just talk to it — the model picks the tool it needs
+# (plain tools, run_agent for a specialist, run_swarm for big multi-part work).
+# e.g. "Refactor the auth module with proper error handling and add tests"
 
 # Single prompt (CI/CD)
 cod3x run "Generate README for this project" --json
@@ -263,20 +261,18 @@ Environment variables override all levels:
 | `COD3X_BROWSER_ENABLED` | Enable browser tools |
 | `PLATFORM` | Override platform detection |
 
-## Swarm Mode
+## Agents & Swarm (central dispatch)
 
-Swarm mode decomposes complex tasks into subtasks and executes them across multiple agents:
+There are no separate chat/swarm/agent modes or commands. The model sits in
+the center with every tool around it — the 80+ regular tools, the 14
+specialist agents, and the multi-agent swarm — and picks based on demand:
 
-```bash
-# Command line
-cod3x swarm "Refactor auth module, add tests, update docs"
+- `run_agent` — delegate one focused subtask to a specialist agent
+  (code-generator, debugger, tester, git-manager, security-auditor, ...).
+- `run_swarm` — decompose a complex objective across agents in parallel
+  (intent capture → parallel subtasks → synthesis).
 
-# In chat
-!swarm Build a REST API with authentication, rate limiting, and tests
-
-# Strategies: parallel, sequential, priority, dependency, round-robin
-cod3x swarm "Task" --strategy dependency --agents 5
-```
+Just ask in chat; delegation is the model's choice, not a mode you manage.
 
 ## Agent Chaining
 

@@ -112,34 +112,11 @@ Send a message and get a response.
 }
 ```
 
-Special message prefixes:
-- `!agent <role> <task>` - Run a specific agent
-- `!swarm <objective>` - Execute with swarm mode
+There are no special prefixes or modes: send the task as a normal chat
+message. The model picks from the central tool list — including
+`run_agent` (one of the 14 specialist agents) and `run_swarm` (multi-agent
+decomposition + synthesis) — based on demand.
 
-#### POST /api/swarm
-
-Execute a task with swarm agents.
-
-**Request:**
-```json
-{
-  "objective": "Refactor the auth module",
-  "context": "Optional context"
-}
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "output": "Combined agent outputs...",
-    "summary": "Swarm completed 5/5 tasks in 12.3s",
-    "duration": 12300,
-    "tokensUsed": 15000
-  }
-}
-```
 
 #### POST /api/tool/:name
 

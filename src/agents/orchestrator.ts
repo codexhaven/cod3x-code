@@ -222,7 +222,7 @@ export class AgentOrchestrator implements IAgentOrchestrator {
         description: 'Execute and trace code with detailed logging',
         role: 'trail-runner',
         systemPrompt: `You are an execution tracing specialist for Cod3x by CodexHaven. You run code step by step, logging each operation and its result for debugging and auditing purposes. Create detailed execution reports.`,
-        tools: ['bash', 'eval_code', 'read_file', 'trail_start', 'trail_stop'],
+        tools: ['bash', 'eval_code', 'read_file'],
         execute: this.createAgentExecutor('trail-runner'),
       },
     ];

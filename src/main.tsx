@@ -69,6 +69,7 @@ import { PermissionManager } from '@utils/permissions';
 import { FileIndex } from '@context/file-index';
 import { PlatformDetector } from '@platform/detector';
 import { LLMProviderFactory } from '@llm/provider';
+import { createAgentToolDefinitions } from '@tools/ai/agents';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -164,6 +165,11 @@ program
       await logger.initialize();
       await fileIndex.build(process.cwd(), config.context);
       await toolRegistry.loadDefaults();
+      // Central dispatch: the 14 agents + swarm join the same tool list
+      // the model picks from (run_agent / run_swarm). No separate modes.
+      for (const def of createAgentToolDefinitions(agentOrchestrator)) {
+        toolRegistry.register(def);
+      }
 
       if (config.mcp.enabled) {
         await mcpManager.connectAll();
@@ -300,81 +306,6 @@ program
     const env = { ...process.env, COD3X_BIND_ALL: options.host === '0.0.0.0' ? '1' : process.env.COD3X_BIND_ALL };
     const child = spawn(process.execPath, [serverPath, String(options.port)], { stdio: 'inherit', env });
     child.on('exit', (code) => process.exit(code ?? 0));
-  });
-
-// ═══ Swarm Command ═══
-program
-  .command('swarm')
-  .description('Execute with swarm agents')
-  .argument('<objective>', 'Objective for the swarm')
-  .option('-a, --agents <n>', 'Max concurrent agents', parseInt, 5)
-  .option('-s, --strategy <strategy>', 'Strategy: parallel|sequential|priority', 'parallel')
-  .action(async (objective, options) => {
-    try {
-      const configLoader = new ConfigLoader();
-      const config = await configLoader.load();
-      const { Logger } = await import('@utils/logger');
-      const { ToolRegistry } = await import('@core/tool-registry');
-      const { LLMProviderFactory } = await import('@llm/provider');
-      const { AgentOrchestrator } = await import('@agents/orchestrator');
-
-      const logger = new Logger(config.logging);
-      const toolRegistry = new ToolRegistry();
-      const llmFactory = new LLMProviderFactory(config, logger);
-      const orchestrator = new AgentOrchestrator(config.agents, llmFactory as any, logger, toolRegistry);
-
-      await toolRegistry.loadDefaults();
-      await logger.initialize();
-
-      orchestrator.initializeSwarm({
-        enabled: true,
-        maxConcurrent: options.agents,
-        strategy: options.strategy,
-        timeout: 300000,
-        retryAttempts: 3,
-      });
-
-      console.log(chalk.cyan(`🐝 Starting swarm: ${objective}`));
-      const result = await orchestrator.executeSwarm(objective);
-      console.log(chalk.green(`\n✅ Swarm complete (${result.duration}ms)`));
-      console.log(result.output || result.summary);
-      process.exit(result.success ? 0 : 1);
-    } catch (error) {
-      console.error(chalk.red('Swarm error:'), error);
-      process.exit(1);
-    }
-  });
-
-// ═══ Agent Command ═══
-program
-  .command('agent')
-  .description('Run a specific agent')
-  .argument('<role>', 'Agent role')
-  .argument('<task>', 'Task description')
-  .option('-f, --files <files>', 'Files (comma-separated)')
-  .action(async (role, task, options) => {
-    try {
-      const configLoader = new ConfigLoader();
-      const config = await configLoader.load();
-      const { Logger } = await import('@utils/logger');
-      const { ToolRegistry } = await import('@core/tool-registry');
-      const { LLMProviderFactory } = await import('@llm/provider');
-      const { AgentOrchestrator } = await import('@agents/orchestrator');
-
-      const logger = new Logger(config.logging);
-      const toolRegistry = new ToolRegistry();
-      const llmFactory = new LLMProviderFactory(config, logger);
-      const runner = new AgentOrchestrator(config.agents, llmFactory as any, logger, toolRegistry);
-      await toolRegistry.loadDefaults();
-
-      const files = options.files ? options.files.split(',') : undefined;
-      const result = await runner.executeAgent(role, { id: `cli-${Date.now()}`, description: task, files });
-      console.log(result.output || result.summary);
-      process.exit(result.success ? 0 : 1);
-    } catch (error) {
-      console.error(chalk.red('Agent error:'), error);
-      process.exit(1);
-    }
   });
 
 // ═══ Tool Command ═══

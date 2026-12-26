@@ -254,3 +254,55 @@ describe('session tabs (unified chat/swarm)', () => {
     expect(filterCommands('/new').map((c) => c.name)).toContain('new');
   });
 });
+
+describe('central agent dispatch (run_agent / run_swarm)', () => {
+  const fakeAgents = [
+    { id: 'debugger', role: 'debugger', name: 'Debugger', description: 'Debug errors' },
+    { id: 'code-gen', role: 'code-generator', name: 'Code Generator', description: 'Generate code' },
+  ];
+  function fakeOrchestrator() {
+    const calls: any[] = [];
+    return {
+      calls,
+      getAgents: () => fakeAgents,
+      executeAgent: async (id: string, task: any) => {
+        calls.push({ kind: 'agent', id, task });
+        return { success: true, output: `agent ${id} done: ${task.description}`, summary: 'ok', duration: 5 };
+      },
+      executeSwarm: async (objective: string, context?: string) => {
+        calls.push({ kind: 'swarm', objective, context });
+        return { success: true, output: `swarm done: ${objective}`, summary: 'ok', duration: 9 };
+      },
+    } as any;
+  }
+
+  it('run_agent resolves a role to its agent id', async () => {
+    const { createAgentToolDefinitions } = await import('../src/tools/ai/agents');
+    const orch = fakeOrchestrator();
+    const [runAgent] = createAgentToolDefinitions(orch);
+    expect(runAgent.name).toBe('run_agent');
+    const res = await runAgent.handler({ agent: 'code-generator', task: 'write a util' }, {} as any);
+    expect(res.success).toBe(true);
+    expect(orch.calls[0].id).toBe('code-gen');
+    expect(String(res.output)).toContain('agent code-gen done');
+  });
+
+  it('run_agent rejects an unknown agent with the available list', async () => {
+    const { createAgentToolDefinitions } = await import('../src/tools/ai/agents');
+    const [runAgent] = createAgentToolDefinitions(fakeOrchestrator());
+    const res = await runAgent.handler({ agent: 'nope', task: 'x' }, {} as any);
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('Unknown agent');
+    expect(String(res.error)).toContain('debugger');
+  });
+
+  it('run_swarm forwards objective and context', async () => {
+    const { createAgentToolDefinitions } = await import('../src/tools/ai/agents');
+    const orch = fakeOrchestrator();
+    const [, runSwarm] = createAgentToolDefinitions(orch);
+    expect(runSwarm.name).toBe('run_swarm');
+    const res = await runSwarm.handler({ objective: 'Build an API', context: 'prior chat' }, {} as any);
+    expect(res.success).toBe(true);
+    expect(orch.calls[0]).toEqual({ kind: 'swarm', objective: 'Build an API', context: 'prior chat' });
+  });
+});

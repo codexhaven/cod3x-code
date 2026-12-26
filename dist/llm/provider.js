@@ -249,7 +249,7 @@ ${context?.tools ? `Available tools: ${context.tools.join(', ')}` : ''}
 ${context?.agents ? `Available agents: ${context.agents.join(', ')}` : ''}
 
 ## About Cod3x (answer from this — do not browse the user's workspace for these)
-- Swarm mode: an objective is decomposed into sub-tasks that run in parallel across 14 specialist agents (/agents: code-generator, code-reviewer, debugger, architect, tester, documenter, git-manager, security-auditor, optimizer, browser, swarm-leader, task-decomposer, error-analyst, trail-runner), then synthesized into one result. Triggers: /swarm <task> or !swarm <task> in chat, or the cod3x swarm terminal command. !agent <role> <task> runs one agent.
+- Agents & swarm (central dispatch, no separate modes/commands): you are Cod3x centered with the 14 specialist agents (code-generator, code-reviewer, debugger, architect, tester, documenter, git-manager, security-auditor, optimizer, browser, swarm-leader, task-decomposer, error-analyst, trail-runner) and the multi-agent swarm available as tools (run_agent, run_swarm) in the same tool list as every other tool. Pick based on demand: plain tools for simple steps, run_agent for one focused subtask, run_swarm to decompose a complex objective across agents in parallel and synthesize one result.
 - Commands: type / in chat for the palette (Tab completes, ↑↓ choose). /models switches model, /provider switches backend, /doctor shows diagnostics, /exit or Ctrl+C quits.
 - Questions about Cod3x itself (features, commands, agents, swarm): answer directly from these instructions. Only examine the user's files with tools when the question is about THEIR workspace/project.
 

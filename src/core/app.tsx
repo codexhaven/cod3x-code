@@ -233,9 +233,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     setProviderForm(null);
     setMode('chat');
     setStatusMessage(`New session ${fresh.label}: ${fresh.model || fresh.provider}`);
-    sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Alt+1..3 switches sessions; /model and /provider changes now apply to this session only. Swarm runs in-chat: !swarm <task> or /swarm <task>.`, 'system');
+    sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Alt+1..3 switches sessions; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, 'system');
     return true;
   };
+
+  // Swarm/agent progress (from run_swarm/run_agent tool calls) posts into
+  // the active session conversation for the whole app lifetime.
+  useEffect(() => {
+    (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
+    return () => { (agentOrchestrator as any).setProgressCallback?.(null); };
+  }, [agentOrchestrator, sendMessage]);
 
   // Real tool schemas for the system prompt (names alone left the model
   // guessing parameter names, so calls failed and it served shelf answers).
@@ -467,55 +474,6 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
         }
 
-        // Swarm is an execution path inside this session, not a mode:
-        // explicit per-message triggers run it and the result lands in
-        // the same conversation. Everything else uses the chat loop.
-        if (content.startsWith('!swarm ') || content.includes('use swarm')) {
-          setStatusMessage('Running swarm for this message...');
-          
-          const objective = content.replace('!swarm ', '').replace('use swarm', '').trim();
-          sendMessage(content, 'user');
-          (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
-
-          // Pass prior conversation as context so follow-up messages stay
-          // connected to what was asked/answered before (e.g. "check this
-          // dir" then "mcp is not configured?").
-          const convo = (messagesRef.current || [])
-            .filter((m: any) => m?.content && m.content.trim())
-            .slice(-10)
-            .map((m: any) => `${m.role}: ${m.content.slice(0, 400)}`)
-            .join('\n');
-          const swarmContext = convo ? `Previous conversation (for continuity):\n${convo}` : undefined;
-          const result = await agentOrchestrator.executeSwarm(objective, swarmContext);
-          (agentOrchestrator as any).setProgressCallback?.(null);
-          
-          sendMessage(result.output || result.summary, 'assistant');
-          addStep('agent_call', 'Swarm execution completed', { output: result.summary });
-          setStatusMessage('Swarm complete');
-          setIsThinking(false);
-          return;
-        }
-
-        // Check for agent mode trigger
-        if (content.startsWith('!agent ')) {
-          const parts = content.slice(7).split(' ');
-          const role = parts[0];
-          const task = parts.slice(1).join(' ');
-          
-          sendMessage(content, 'user');
-          setStatusMessage(`Running ${role} agent...`);
-          
-          const result = await agentOrchestrator.executeAgent(role, {
-            id: `task-${Date.now()}`,
-            description: task,
-          });
-          
-          sendMessage(result.output || result.summary, 'assistant');
-          addStep('agent_call', `Agent ${role} completed`, { output: result.summary });
-          setStatusMessage('Agent complete');
-          setIsThinking(false);
-          return;
-        }
 
         // Check for tool calls (/tool syntax)
         const toolCallMatch = content.match(/^\/(\w+)(.*)/);
@@ -802,25 +760,6 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             'system'
           );
           break;
-        case 'swarm':
-          if (args.length > 0) {
-            const objective = args.join(' ');
-            setStatusMessage('Running swarm...');
-            (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
-            const convo = (messagesRef.current || [])
-              .filter((m: any) => m?.content && m.content.trim())
-              .slice(-10)
-              .map((m: any) => `${m.role}: ${m.content.slice(0, 400)}`)
-              .join('\n');
-            const swarmContext = convo ? `Previous conversation (for continuity):\n${convo}` : undefined;
-            const result = await agentOrchestrator.executeSwarm(objective, swarmContext);
-            (agentOrchestrator as any).setProgressCallback?.(null);
-            sendMessage(result.output || result.summary, 'assistant');
-            setStatusMessage('Swarm complete');
-          } else {
-            sendMessage('Usage: /swarm <objective description>', 'system');
-          }
-          break;
         case 'status':
           sendMessage(
             `Cod3x Status:\n  Project: ${config.name}\n  Model: ${config.ai.model}\n  Provider: ${config.ai.provider}\n  Platform: ${platform.type}\n  Tools: ${toolRegistry.list().length}\n  Agents: ${agentOrchestrator.getAgents().length}\n  Swarm: ${config.swarm.enabled ? 'on' : 'off'}\n  Browser: ${config.browser.enabled ? 'on' : 'off'}\n  Trail: ${config.debug.trailEnabled ? 'on' : 'off'}`,
@@ -832,7 +771,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         case 'help':
           sendMessage(
-            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (max 3)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x swarm <objective> - Multi-agent swarm\n  cod3x agent <role> <t>  - Run a specific agent\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..3  - Switch session tabs (each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`,
+            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (max 3)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..3  - Switch session tabs (each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file`,
             'system'
           );
           break;

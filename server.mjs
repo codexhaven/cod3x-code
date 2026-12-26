@@ -151,6 +151,9 @@ async function initCod3x() {
 
     await logger.initialize();
     await toolRegistry.loadDefaults();
+    // Central dispatch: agents + swarm join the same tool list.
+    const { createAgentToolDefinitions } = await import('./dist/tools/ai/agents.js');
+    for (const def of createAgentToolDefinitions(agentOrchestrator)) toolRegistry.register(def);
     await memory.load();
 
     cod3x = {
@@ -268,33 +271,14 @@ const apiHandlers = {
     chatSessions.set(sessionId, session);
 
     try {
-      // Detect special commands
-      if (message.startsWith('!agent ')) {
-        const parts = message.slice(7).split(' ');
-        const role = parts[0];
-        const task = parts.slice(1).join(' ');
-        const result = await cod3x.agentOrchestrator.executeAgent(role, {
-          id: `web-${Date.now()}`,
-          description: task,
-        });
-        session.messages.push({ role: 'assistant', content: result.output || result.summary, timestamp: Date.now() });
-        return { success: true, data: { response: result.output || result.summary, agent: role, type: 'agent' } };
-      }
-
-      if (message.startsWith('!swarm ') || message.includes('use swarm')) {
-        const objective = message.replace('!swarm ', '').replace('use swarm', '').trim();
-        const result = await cod3x.agentOrchestrator.executeSwarm(objective);
-        session.messages.push({ role: 'assistant', content: result.output || result.summary, timestamp: Date.now() });
-        return { success: true, data: { response: result.output || result.summary, type: 'swarm', summary: result.summary } };
-      }
-
       // Regular chat WITH tool loop (same protocol as the TUI):
       // model emits <cod3x-tool> tags -> server executes via ToolRegistry
       // -> result fed back -> repeat up to 10 turns.
       const systemPrompt = `You are the AI assistant running inside Cod3x Code (a terminal/web coding CLI by CodexHaven) — Cod3x is the wrapper/app (UI, tools, routing); you are the underlying model generating replies via the configured provider. If asked your identity, answer with both layers (wrapper: Cod3x Code by CodexHaven; model/backend: your actual configured provider) and never claim Cod3x built the underlying model. Structure answers clearly: short heading/summary first, grouped bullet lists, blank line between narration and results, tables for comparisons.
 When you need to use a tool, format: <cod3x-tool>tool_name</cod3x-tool> followed by <cod3x-params>{"param": "value"}</cod3x-params>
 HARD RULES: when a task needs files, commands, search, or any external action, you MUST emit the tool call in that format and wait for its result; never invent listings or outputs. Make ONE tool call per turn.
-Available tool categories: filesystem, execution, git, code, search, network, browser, debug, ai, project
+Available tools (pick the one the request demands — there are no separate chat/swarm/agent modes; run_agent delegates to one of the 14 specialist agents, run_swarm decomposes a complex objective across agents): ${cod3x.toolRegistry.list().map(t => t.name).join(', ')}
+This session runs model "${cod3x.config.ai.model}" via provider "${cod3x.config.ai.provider}" inside Cod3x Code — if asked, answer with those exact values.
 Provide complete, working solutions with error handling.`;
 
       let messages = [
@@ -374,24 +358,6 @@ Provide complete, working solutions with error handling.`;
     }
   },
 
-  // POST /api/swarm
-  async swarm(body) {
-    if (!cod3x) return { success: false, error: 'Cod3x not initialized' };
-    const { objective, context } = body;
-    if (!objective) return { success: false, error: 'Objective is required' };
-
-    const result = await cod3x.agentOrchestrator.executeSwarm(objective, context);
-    return {
-      success: result.success,
-      data: {
-        output: result.output,
-        summary: result.summary,
-        duration: result.duration,
-        tokensUsed: result.tokensUsed,
-      },
-    };
-  },
-
   // GET /api/config
   async getConfig() {
     if (!cod3x) return { success: false, error: 'Cod3x not initialized' };
@@ -451,7 +417,7 @@ const server = http.createServer(async (req, res) => {
         health: 'GET /api/health', status: 'GET /api/status',
         tools: 'GET /api/tools', agents: 'GET /api/agents',
         chat: 'POST /api/chat', tool: 'POST /api/tool/:name',
-        swarm: 'POST /api/swarm', config: 'GET /api/config', sessions: 'GET /api/sessions',
+        config: 'GET /api/config', sessions: 'GET /api/sessions',
       },
     }));
     return;
@@ -489,9 +455,6 @@ const server = http.createServer(async (req, res) => {
           break;
         case 'chat':
           result = await apiHandlers.chat(body);
-          break;
-        case 'swarm':
-          result = await apiHandlers.swarm(body);
           break;
         case 'config':
           result = await apiHandlers.getConfig();
