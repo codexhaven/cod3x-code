@@ -29,6 +29,12 @@ export function useConversation({ config, logger, memory }: UseConversationOptio
     logger.debug('Conversation cleared');
   }, [logger]);
 
+  /** Replace the whole conversation (used when switching session tabs). */
+  const loadMessages = useCallback((next: ChatMessage[]) => {
+    setMessages(next ? [...next] : []);
+    logger.debug('Conversation loaded', { count: next?.length ?? 0 });
+  }, [logger]);
+
   const compact = useCallback(async () => {
     logger.info('Compacting conversation');
     if (messages.length <= 10) return;
@@ -38,7 +44,7 @@ export function useConversation({ config, logger, memory }: UseConversationOptio
     await memory.compact();
   }, [messages, logger, memory]);
 
-  return { messages, sendMessage, clearMessages, compact };
+  return { messages, sendMessage, clearMessages, compact, loadMessages };
 }
 
 export default useConversation;

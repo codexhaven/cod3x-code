@@ -26,7 +26,7 @@ ${toolsDoc ? `Available tools (name: description | params — use exactly these 
 - code: analyze_code, lint_code, format_code, generate_tests, refactor_code, count_tokens, extract_imports, find_dead_code
 - search: search_code, semantic_search, file_search
 - network: fetch_url, download_file, web_search
-- browser: browse_page, scrape_content, screenshot_page, click_element, fill_form
+- browser: browse_page, scrape_content, screenshot_page, click_element, fill_form, obscura_fetch
 - debug: trail_start, trail_stop, set_breakpoint, inspect_variable, stack_trace
 - ai: think, complex_prompt, multi_step`}
 

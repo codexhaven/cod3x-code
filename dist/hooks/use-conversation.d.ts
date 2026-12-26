@@ -15,6 +15,7 @@ export declare function useConversation({ config, logger, memory }: UseConversat
     sendMessage: (content: string, role?: ChatMessage["role"]) => void;
     clearMessages: () => void;
     compact: () => Promise<void>;
+    loadMessages: (next: ChatMessage[]) => void;
 };
 export default useConversation;
 //# sourceMappingURL=use-conversation.d.ts.map

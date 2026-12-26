@@ -17,6 +17,11 @@ export function useConversation({ config, logger, memory }) {
         setMessages([]);
         logger.debug('Conversation cleared');
     }, [logger]);
+    /** Replace the whole conversation (used when switching session tabs). */
+    const loadMessages = useCallback((next) => {
+        setMessages(next ? [...next] : []);
+        logger.debug('Conversation loaded', { count: next?.length ?? 0 });
+    }, [logger]);
     const compact = useCallback(async () => {
         logger.info('Compacting conversation');
         if (messages.length <= 10)
@@ -25,7 +30,7 @@ export function useConversation({ config, logger, memory }) {
         setMessages([{ role: 'system', content: `[Summary by Cod3x] ${summary}` }]);
         await memory.compact();
     }, [messages, logger, memory]);
-    return { messages, sendMessage, clearMessages, compact };
+    return { messages, sendMessage, clearMessages, compact, loadMessages };
 }
 export default useConversation;
 //# sourceMappingURL=use-conversation.js.map

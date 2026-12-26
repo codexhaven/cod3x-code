@@ -24,7 +24,7 @@ import {
 import { ChatInterface, inputRowsForHeight } from '@ui/chat';
 import { filterCommands, SLASH_COMMANDS } from '@ui/slash-commands';
 import { StatusBar } from '@ui/status-bar';
-import { Tabs, APP_TABS } from '@ui/tabs';
+import { Tabs, MAX_SESSION_TABS } from '@ui/tabs';
 import { fitText } from '@ui/header-utils';
 import { useConversation } from '@hooks/use-conversation';
 import { useTools } from '@hooks/use-tools';
@@ -113,7 +113,20 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const { stdout } = useStdout();
   const termWidth = stdout?.columns ?? 80;
   const termHeight = stdout?.rows ?? 24;
-  const [mode, setMode] = useState<'chat' | 'agent' | 'swarm' | 'mcp' | 'settings' | 'trail'>('chat');
+  // 'chat' is the unified session conversation (swarm runs per-message
+  // inside it); 'trail' overlays the debug trail in the same surface.
+  const [mode, setMode] = useState<'chat' | 'trail'>('chat');
+  // Session tabs (max 3): each is a completely independent session with
+  // its own conversation and provider/model. Switching a tab restores
+  // that session's messages AND its model/provider.
+  const [sessions, setSessions] = useState<{ id: number; label: string; provider: string; model: string; messages: any[] }[]>(() => [
+    { id: 1, label: 'S1', provider: config.ai.provider as string, model: config.ai.model || '', messages: [] },
+  ]);
+  const [activeSessionIdx, setActiveSessionIdx] = useState(0);
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const activeSessionRef = useRef(0);
+  activeSessionRef.current = activeSessionIdx;
   const [isThinking, setIsThinking] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Ready');
   const [streamingText, setStreamingText] = useState('');
@@ -139,7 +152,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const formRows = providerForm ? 7 : 0;
   const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows;
 
-  const { messages, sendMessage, clearMessages, compact } = useConversation({
+  const { messages, sendMessage, clearMessages, compact, loadMessages } = useConversation({
     config,
     logger,
     memory,
@@ -158,6 +171,71 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   // dep array) can read the latest conversation when building swarm context.
   const messagesRef = useRef<any[]>([]);
   messagesRef.current = messages;
+  const isThinkingRef = useRef(false);
+  isThinkingRef.current = isThinking;
+
+  // --- Session tabs -------------------------------------------------------
+  // Snapshot the active session (live messages + live provider/model from
+  // config) into the sessions list, as a fresh copy for state updates.
+  const snapshotSessions = () => {
+    const list = sessionsRef.current.map((s) => ({ ...s, messages: [...(s.messages || [])] }));
+    const cur = list[activeSessionRef.current];
+    if (cur) {
+      cur.provider = config.ai.provider as string;
+      cur.model = config.ai.model || '';
+      cur.messages = [...messagesRef.current];
+    }
+    return list;
+  };
+
+  const switchSession = (idx: number) => {
+    if (isThinkingRef.current) {
+      setStatusMessage('Busy — wait for the current turn to finish before switching session');
+      return;
+    }
+    const list = snapshotSessions();
+    const target = list[idx];
+    if (!target) return;
+    setSessions(list);
+    if (idx === activeSessionRef.current) return;
+    // Provider first (setPrimary may clear/adopt a model), then restore
+    // this session's own model on top.
+    try { llmFactory.setPrimary(target.provider as any); } catch { /* keep current provider */ }
+    config.ai.model = target.model || '';
+    setActiveSessionIdx(idx);
+    activeSessionRef.current = idx;
+    loadMessages(target.messages || []);
+    setPicker(null);
+    setProviderForm(null);
+    setMode('chat');
+    setStatusMessage(`Session ${target.label}: ${target.model || target.provider}`);
+  };
+
+  const newSessionTab = (): boolean => {
+    if (isThinkingRef.current) {
+      setStatusMessage('Busy — wait for the current turn to finish first');
+      return false;
+    }
+    const list = snapshotSessions();
+    if (list.length >= MAX_SESSION_TABS) {
+      sendMessage(`Maximum ${MAX_SESSION_TABS} session tabs already open (Alt+1..${MAX_SESSION_TABS} to switch). Close this app or /clear to start over.`, 'system');
+      return false;
+    }
+    const id = Math.max(0, ...list.map((s) => s.id)) + 1;
+    const fresh = { id, label: `S${id}`, provider: config.ai.provider as string, model: config.ai.model || '', messages: [] as any[] };
+    list.push(fresh);
+    setSessions(list);
+    const idx = list.length - 1;
+    setActiveSessionIdx(idx);
+    activeSessionRef.current = idx;
+    loadMessages([]);
+    setPicker(null);
+    setProviderForm(null);
+    setMode('chat');
+    setStatusMessage(`New session ${fresh.label}: ${fresh.model || fresh.provider}`);
+    sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Alt+1..3 switches sessions; /model and /provider changes now apply to this session only. Swarm runs in-chat: !swarm <task> or /swarm <task>.`, 'system');
+    return true;
+  };
 
   // Real tool schemas for the system prompt (names alone left the model
   // guessing parameter names, so calls failed and it served shelf answers).
@@ -284,10 +362,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       }
     }
 
-    // Alt+1..4 jumps straight to a tab (Chat/Swarm/Trail/MCP)
-    if (key.meta && ['1', '2', '3', '4'].includes(input)) {
-      const tab = APP_TABS[Number(input) - 1];
-      if (tab) setMode(tab.id);
+    // Alt+1..3 switches session tabs (each session: own messages + model)
+    if (key.meta && ['1', '2', '3'].includes(input)) {
+      switchSession(Number(input) - 1);
       return;
     }
 
@@ -302,10 +379,6 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     if (key.ctrl && input === 'o') {
       // Expand/collapse the masked tool steps under the last summary.
       setActivityExpanded((v) => !v);
-    }
-
-    if (key.ctrl && input === 's') {
-      setMode(mode === 'swarm' ? 'chat' : 'swarm');
     }
 
     if (key.ctrl && input === 't') {
@@ -394,18 +467,19 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
         }
 
-        // Check for swarm mode trigger
-        if (content.startsWith('!swarm ') || content.includes('use swarm') || mode === 'swarm') {
-          setMode('swarm');
-          setStatusMessage('Swarm mode active...');
+        // Swarm is an execution path inside this session, not a mode:
+        // explicit per-message triggers run it and the result lands in
+        // the same conversation. Everything else uses the chat loop.
+        if (content.startsWith('!swarm ') || content.includes('use swarm')) {
+          setStatusMessage('Running swarm for this message...');
           
           const objective = content.replace('!swarm ', '').replace('use swarm', '').trim();
           sendMessage(content, 'user');
           (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
 
-          // Pass prior conversation as context so follow-up messages in
-          // swarm mode stay connected to what was asked/answered before
-          // (e.g. "check this dir" then "mcp is not configured?").
+          // Pass prior conversation as context so follow-up messages stay
+          // connected to what was asked/answered before (e.g. "check this
+          // dir" then "mcp is not configured?").
           const convo = (messagesRef.current || [])
             .filter((m: any) => m?.content && m.content.trim())
             .slice(-10)
@@ -622,8 +696,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         }
         case 'new':
-          clearMessages();
-          setStatusMessage('New session');
+        case 'newtab':
+          // Open a new session tab (max 3); /clear clears the current tab.
+          newSessionTab();
           break;
         case 'doctor': {
           const { doctorCommand } = await import('@commands/doctor');
@@ -656,9 +731,14 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         }
         case 'sessions': {
-          const toks = memory.getTokenCount?.() || 0;
+          const list = snapshotSessions();
+          const lines = list.map((s, i) => {
+            const isActive = i === activeSessionRef.current;
+            const msgCount = isActive ? messagesRef.current.length : (s.messages || []).length;
+            return `  ${isActive ? '▶' : ' '} ${s.label}: ${s.provider} · ${s.model || '(provider default)'} — ${msgCount} messages`;
+          });
           sendMessage(
-            `Current session:\n  Messages: ${messages.length}\n  Approx tokens: ${toks.toLocaleString()}\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}\n\nResume from a terminal with: cod3x resume <sessionId>\n/new starts a fresh conversation`,
+            `Session tabs (${list.length}/${MAX_SESSION_TABS}) — Alt+1..${MAX_SESSION_TABS} switches; each tab keeps its own conversation + model/provider:\n${lines.join('\n')}\n\n/new opens a new tab · /clear clears the current tab`,
             'system'
           );
           break;
@@ -724,7 +804,6 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         case 'swarm':
           if (args.length > 0) {
-            setMode('swarm');
             const objective = args.join(' ');
             setStatusMessage('Running swarm...');
             (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
@@ -753,7 +832,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         case 'help':
           sendMessage(
-            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Start a new session\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x swarm <objective> - Multi-agent swarm\n  cod3x agent <role> <t>  - Run a specific agent\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1-4  - Switch tabs (Chat/Swarm/Trail/MCP)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+S   - Swarm mode\n  Ctrl+T   - Trail view\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`,
+            `Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (max 3)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /swarm <task>   - Execute with swarm\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x swarm <objective> - Multi-agent swarm\n  cod3x agent <role> <t>  - Run a specific agent\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..3  - Switch session tabs (each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file\n  !agent <role> <task>  - Run agent\n  !swarm <task>         - Run swarm`,
             'system'
           );
           break;
@@ -792,7 +871,10 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   return (
     <Box flexDirection="column" height="100%">
       <Tabs
-        active={mode}
+        tabs={sessions.map((s, i) => i === activeSessionIdx
+          ? { ...s, provider: config.ai.provider as string, model: config.ai.model || '' }
+          : s)}
+        activeIndex={activeSessionIdx}
         model={config.ai.model}
         provider={config.ai.provider as string}
         width={termWidth}

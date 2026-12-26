@@ -242,3 +242,15 @@ describe('obscura_fetch tool', () => {
     expect(String(res.error)).toContain('Invalid dump');
   });
 });
+
+describe('session tabs (unified chat/swarm)', () => {
+  it('caps session tabs at 3', async () => {
+    const { MAX_SESSION_TABS } = await import('../src/ui/tabs');
+    expect(MAX_SESSION_TABS).toBe(3);
+  });
+
+  it('discovers /newtab via the new alias', () => {
+    expect(filterCommands('/newt').map((c) => c.name)).toContain('new');
+    expect(filterCommands('/new').map((c) => c.name)).toContain('new');
+  });
+});
