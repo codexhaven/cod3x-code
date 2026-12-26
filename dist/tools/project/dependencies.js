@@ -5,6 +5,7 @@ export const definition = {
     description: 'Analyze project dependencies, versions, and potential issues',
     category: 'project',
     requiresApproval: false,
+    requires: ['npm'],
     parameters: [
         { name: 'outdated', type: 'boolean', description: 'Check for outdated packages', required: false },
     ],

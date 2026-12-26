@@ -1,4 +1,5 @@
 import { execSync } from 'child_process';
+import { ensureBinary } from '../availability.js';
 export const definition = {
     name: 'compress',
     description: 'Compress files using zip, tar, or gz',
@@ -25,6 +26,9 @@ export const definition = {
                     break;
                 default: return { success: false, output: '', error: `Unknown format: ${format}` };
             }
+            const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+            if (!chk.ok)
+                return { success: false, output: '', error: chk.message };
             const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8' }).trim();
             return { success: true, output: `Compressed: ${params.output}\n${output}` };
         }

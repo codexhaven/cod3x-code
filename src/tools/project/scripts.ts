@@ -7,6 +7,7 @@ export const definition: ToolDefinition = {
   description: 'List and run npm/package scripts',
   category: 'project',
   requiresApproval: false,
+  requires: ['npm'],
   parameters: [
     { name: 'run', type: 'string', description: 'Script to run', required: false },
   ],

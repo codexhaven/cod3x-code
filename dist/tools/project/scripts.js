@@ -5,6 +5,7 @@ export const definition = {
     description: 'List and run npm/package scripts',
     category: 'project',
     requiresApproval: false,
+    requires: ['npm'],
     parameters: [
         { name: 'run', type: 'string', description: 'Script to run', required: false },
     ],

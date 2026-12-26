@@ -1,5 +1,6 @@
 import { execSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
+import { ensureBinary } from '../availability';
 
 export const definition: ToolDefinition = {
   name: 'compress',
@@ -22,6 +23,8 @@ export const definition: ToolDefinition = {
         case 'gz': cmd = `tar -czvf "${params.output}" "${params.source}"`; break;
         default: return { success: false, output: '', error: `Unknown format: ${format}` };
       }
+      const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+      if (!chk.ok) return { success: false, output: '', error: chk.message };
       
       const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8' }).trim();
       return { success: true, output: `Compressed: ${params.output}\n${output}` };

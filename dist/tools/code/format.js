@@ -1,4 +1,5 @@
 import { execSync } from 'child_process';
+import { ensureBinary } from '../availability.js';
 export const definition = {
     name: 'format_code',
     description: 'Format code using Prettier, Black, or gofmt',
@@ -40,6 +41,9 @@ export const definition = {
                     break;
                 default: return { success: false, output: '', error: `Unknown formatter: ${formatter}` };
             }
+            const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+            if (!chk.ok)
+                return { success: false, output: '', error: chk.message };
             const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
             return { success: true, output: output || `${formatter}: ${check ? 'Already formatted' : 'Formatted'}` };
         }

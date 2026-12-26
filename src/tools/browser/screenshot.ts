@@ -5,6 +5,7 @@ export const definition: ToolDefinition = {
   description: 'Take a screenshot of a web page (requires puppeteer)',
   category: 'browser',
   requiresApproval: true,
+  requires: ['chromium'],
   parameters: [
     { name: 'url', type: 'string', description: 'URL to screenshot', required: true },
     { name: 'output', type: 'string', description: 'Output file path', required: true },

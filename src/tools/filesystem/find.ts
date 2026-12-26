@@ -6,6 +6,7 @@ export const definition: ToolDefinition = {
   description: 'Find files by name, size, date, or content patterns',
   category: 'filesystem',
   requiresApproval: false,
+  requires: ['find'],
   parameters: [
     { name: 'name', type: 'string', description: 'Filename pattern', required: false },
     { name: 'size', type: 'string', description: 'Size filter (e.g., +1M)', required: false },

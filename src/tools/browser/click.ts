@@ -5,6 +5,7 @@ export const definition: ToolDefinition = {
   description: 'Click an element on a page by selector (requires puppeteer)',
   category: 'browser',
   requiresApproval: true,
+  requires: ['chromium'],
   parameters: [
     { name: 'url', type: 'string', description: 'Page URL', required: true },
     { name: 'selector', type: 'string', description: 'CSS selector to click', required: true },

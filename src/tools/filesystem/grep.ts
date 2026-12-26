@@ -6,6 +6,7 @@ export const definition: ToolDefinition = {
   description: 'Search file contents with regex, context lines, and case sensitivity options',
   category: 'filesystem',
   requiresApproval: false,
+  requires: ['grep'],
   parameters: [
     { name: 'pattern', type: 'string', description: 'Search pattern', required: true },
     { name: 'path', type: 'string', description: 'Search path', required: false, default: '.' },

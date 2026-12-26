@@ -55,6 +55,8 @@ export interface ToolDefinition {
     parameters: ToolParameter[];
     category: ToolCategory;
     requiresApproval: boolean;
+    /** External binaries this tool needs (checked/installed by the registry). */
+    requires?: string[];
     platforms?: PlatformType[];
     handler: ToolHandler;
 }

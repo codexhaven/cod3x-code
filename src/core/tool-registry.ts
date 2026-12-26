@@ -10,6 +10,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { ToolDefinition, ToolRegistry as IToolRegistry, ToolResult, ToolContext } from '@codex-types/index';
+import { ensureBinary, toolRequirements } from '@tools/availability';
 
 // ─── Filesystem Tools (13) ───
 import * as readFile from '@tools/filesystem/read';
@@ -282,8 +283,34 @@ export class ToolRegistry implements IToolRegistry {
       }
     }
 
+    // Environment requirements: verify external binaries before running,
+    // auto-installing known ones on Termux; fail with install guidance
+    // instead of a cryptic ENOENT from deep inside the handler.
+    const requiredBins = toolRequirements(tool);
+    const installedNow: string[] = [];
+    if (requiredBins.length) {
+      const problems: string[] = [];
+      for (const bin of requiredBins) {
+        const chk = ensureBinary(bin, this.context.platform?.isTermux === true);
+        if (chk.ok && chk.installed) installedNow.push(bin);
+        if (!chk.ok) problems.push(chk.message || `'${bin}' is missing`);
+      }
+      if (problems.length) {
+        await this.logPermission(name, false, 'missing-requirements');
+        return {
+          success: false,
+          output: '',
+          error: `Tool '${name}' cannot run yet — missing environment requirements: ${problems.join(' ')}`,
+        };
+      }
+    }
+
     await this.logPermission(name, true, 'executing');
-    return tool.handler(params, this.context);
+    const result = await tool.handler(params, this.context);
+    if (installedNow.length && typeof result.output === 'string') {
+      result.output = `[environment: auto-installed ${installedNow.join(', ')}]\n` + result.output;
+    }
+    return result;
   }
 
   async loadDefaults(): Promise<void> {

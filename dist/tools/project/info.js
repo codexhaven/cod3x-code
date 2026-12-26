@@ -5,6 +5,7 @@ export const definition = {
     description: 'Get project metadata from package.json, git, and structure',
     category: 'project',
     requiresApproval: false,
+    requires: ['git'],
     parameters: [],
     handler: async (params, context) => {
         try {

@@ -6,6 +6,7 @@ export const definition: ToolDefinition = {
   description: 'Generate and analyze test coverage reports',
   category: 'testing',
   requiresApproval: false,
+  requires: ['npx'],
   parameters: [
     { name: 'path', type: 'string', description: 'Path to analyze', required: false },
     { name: 'format', type: 'string', description: 'text|html|json|lcov', required: false, default: 'text' },

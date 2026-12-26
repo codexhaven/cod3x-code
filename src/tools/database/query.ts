@@ -1,5 +1,6 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execSync } from 'child_process';
+import { ensureBinary } from '../availability';
 
 export const definition: ToolDefinition = {
   name: 'db_query',
@@ -23,6 +24,8 @@ export const definition: ToolDefinition = {
       } else {
         return { success: false, output: '', error: 'Unsupported database. Use sqlite3, postgresql connection strings.' };
       }
+      const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+      if (!chk.ok) return { success: false, output: '', error: chk.message };
       
       const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();
       return { success: true, output: output || 'Query executed (no output)' };

@@ -3,6 +3,7 @@ export const definition = {
     description: 'Fill and submit a form on a web page (requires puppeteer)',
     category: 'browser',
     requiresApproval: true,
+    requires: ['chromium'],
     parameters: [
         { name: 'url', type: 'string', description: 'Page URL', required: true },
         { name: 'fields', type: 'object', description: 'Field selector -> value map', required: true },

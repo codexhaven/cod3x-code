@@ -19,6 +19,7 @@ import { useConversation } from '../hooks/use-conversation.js';
 import { useTools } from '../hooks/use-tools.js';
 import { useStreaming } from '../hooks/use-streaming.js';
 import { useTrail } from '../hooks/use-trail.js';
+import { installedSummary, toolRequirements } from '../tools/availability.js';
 const THEMES = {
     codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
     midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
@@ -48,6 +49,11 @@ function formatActivity(c) {
 /** Remove tool-call markup (complete or partial) from model text for display. */
 function stripToolMarkup(text) {
     let s = text.replace(/<cod3x-tool>[\s\S]*?<\/cod3x-tool>\s*<cod3x-params>[\s\S]*?(?:<\/cod3x-params>|$)/g, '');
+    // Models sometimes echo the previous turn's injected blocks back —
+    // never display them as chat text.
+    s = s.replace(/<tool_result>[\s\S]*?(?:<\/tool_result>|$)/g, '');
+    s = s.replace(/<tool_error>[\s\S]*?(?:<\/tool_error>|$)/g, '');
+    s = s.replace(/^\s*Continue or give final answer\.\s*$/gm, '');
     const idx = s.indexOf('<cod3x-tool>');
     if (idx >= 0)
         s = s.slice(0, idx);
@@ -96,10 +102,14 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     // Real tool schemas for the system prompt (names alone left the model
     // guessing parameter names, so calls failed and it served shelf answers).
     const toolsDoc = toolRegistry.list()
-        .map((t) => `- ${t.name}: ${(t.description || '').slice(0, 90)} | params: ${t.parameters?.map((p) => `${p.name}${p.required ? '' : '?'} (${p.type})`).join(', ') || 'none'}`)
+        .map((t) => {
+        const reqs = toolRequirements(t);
+        return `- ${t.name}: ${(t.description || '').slice(0, 90)} | params: ${t.parameters?.map((p) => `${p.name}${p.required ? '' : '?'} (${p.type})`).join(', ') || 'none'}${reqs.length ? ` [requires: ${reqs.join(', ')}]` : ''}`;
+    })
         .join('\n');
     // Real environment facts for the prompt (OpenCode-style context
     // injection): without these the model guesses paths like "/home".
+    const installed = installedSummary();
     const envDoc = [
         'ENVIRONMENT (real values on this device — trust these over habits from other systems):',
         `- Working directory: ${process.cwd()} (relative tool paths resolve here)`,
@@ -108,6 +118,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         ...(platform.type === 'termux'
             ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like "."']
             : []),
+        `- Preinstalled dev tools — present: [${installed.present.join(', ') || 'none'}] · missing: [${installed.missing.join(', ') || 'none'}]. Tools check and auto-install known requirements on demand${platform.type === 'termux' ? ' (Termux pkg)' : ''}; if a tool reports a missing binary, install it (${platform.type === 'termux' ? 'Termux: pkg install -y <package>' : 'your package manager'}) and retry.`,
         '- Prefer relative paths, or absolute paths under the directories above.',
     ].join('\n');
     const { streamResponse, isStreaming } = useStreaming({

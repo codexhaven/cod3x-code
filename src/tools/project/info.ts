@@ -7,6 +7,7 @@ export const definition: ToolDefinition = {
   description: 'Get project metadata from package.json, git, and structure',
   category: 'project',
   requiresApproval: false,
+  requires: ['git'],
   parameters: [],
   handler: async (params, context): Promise<any> => {
     try {
