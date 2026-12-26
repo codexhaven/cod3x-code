@@ -40,10 +40,14 @@ const TERMUX_INSTALL = {
     rustfmt: { cmd: 'pkg install -y rustup && rustup component add rustfmt', auto: false },
     ruff: { cmd: 'pkg install -y python && pip3 install ruff', auto: false },
     psql: { cmd: 'pkg install -y postgresql', auto: false },
+    obscura: {
+        cmd: 'arch=$(uname -m); case $arch in aarch64) a=aarch64;; x86_64) a=x86_64;; *) echo "unsupported arch: $arch" >&2; exit 1;; esac; d=/data/data/com.termux/files/usr/tmp; mkdir -p $d; curl -sL -o $d/obscura.tar.gz https://github.com/h4ckf0r0day/obscura/releases/latest/download/obscura-$a-linux.tar.gz && tar xzf $d/obscura.tar.gz -C /data/data/com.termux/files/usr/bin && chmod +x /data/data/com.termux/files/usr/bin/obscura',
+        auto: true,
+    },
 };
 const KNOWN_BINARIES = [
     'git', 'python3', 'node', 'npm', 'curl', 'wget', 'jq', 'rg', 'ffmpeg',
-    'sqlite3', 'go', 'zip', 'unzip', 'chromium', 'black', 'pytest',
+    'sqlite3', 'go', 'zip', 'unzip', 'chromium', 'black', 'pytest', 'obscura',
 ];
 function augmentedEnv() {
     const prefixBin = process.env.PREFIX ? `${process.env.PREFIX}/bin` : '';

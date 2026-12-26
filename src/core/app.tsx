@@ -8,7 +8,7 @@
  * ═══════════════════════════════════════════════════════════════
  */
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { Box, Text, useInput, useApp, useStdout } from 'ink';
 import {
   Config,
@@ -151,6 +151,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     llmFactory,
     platform,
   });
+
+  // Ref mirror of `messages` so handleSendMessage (useCallback without
+  // dep array) can read the latest conversation when building swarm context.
+  const messagesRef = useRef<any[]>([]);
+  messagesRef.current = messages;
 
   // Real tool schemas for the system prompt (names alone left the model
   // guessing parameter names, so calls failed and it served shelf answers).
@@ -395,7 +400,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           sendMessage(content, 'user');
           (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
 
-          const result = await agentOrchestrator.executeSwarm(objective);
+          // Pass prior conversation as context so follow-up messages in
+          // swarm mode stay connected to what was asked/answered before
+          // (e.g. "check this dir" then "mcp is not configured?").
+          const convo = (messagesRef.current || [])
+            .filter((m: any) => m?.content && m.content.trim())
+            .slice(-10)
+            .map((m: any) => `${m.role}: ${m.content.slice(0, 400)}`)
+            .join('\n');
+          const swarmContext = convo ? `Previous conversation (for continuity):\n${convo}` : undefined;
+          const result = await agentOrchestrator.executeSwarm(objective, swarmContext);
           (agentOrchestrator as any).setProgressCallback?.(null);
           
           sendMessage(result.output || result.summary, 'assistant');
@@ -707,7 +721,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             const objective = args.join(' ');
             setStatusMessage('Running swarm...');
             (agentOrchestrator as any).setProgressCallback?.((msg: string) => sendMessage(msg, 'system'));
-            const result = await agentOrchestrator.executeSwarm(objective);
+            const convo = (messagesRef.current || [])
+              .filter((m: any) => m?.content && m.content.trim())
+              .slice(-10)
+              .map((m: any) => `${m.role}: ${m.content.slice(0, 400)}`)
+              .join('\n');
+            const swarmContext = convo ? `Previous conversation (for continuity):\n${convo}` : undefined;
+            const result = await agentOrchestrator.executeSwarm(objective, swarmContext);
             (agentOrchestrator as any).setProgressCallback?.(null);
             sendMessage(result.output || result.summary, 'assistant');
             setStatusMessage('Swarm complete');

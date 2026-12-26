@@ -205,3 +205,40 @@ describe('custom provider registration', () => {
     expect(() => f.registerCustom('myapi', 'https://x.example/v1')).toThrow();
   });
 });
+
+describe('obscura_fetch tool', () => {
+  it('builds the correct obscura CLI args and passes through stdout', async () => {
+    const os = await import('os');
+    const fs = await import('fs');
+    const path = await import('path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'obscura-stub-'));
+    const binPath = path.join(dir, 'obscura');
+    fs.writeFileSync(binPath, '#!/bin/sh\necho "ARGS: $@"\necho "stub output"\n');
+    fs.chmodSync(binPath, 0o755);
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${dir}:${prevPath}`;
+    try {
+      const { definition: obscuraFetch } = await import('../src/tools/network/obscura');
+      const res = await obscuraFetch.handler(
+        { url: 'https://example.com', dump: 'text' },
+        { cwd: process.cwd() } as any,
+      );
+      expect(res.success).toBe(true);
+      expect(String(res.output)).toContain('fetch https://example.com');
+      expect(String(res.output)).toContain('--dump text');
+      expect(String(res.output)).toContain('stub output');
+    } finally {
+      process.env.PATH = prevPath;
+    }
+  });
+
+  it('rejects an invalid dump format', async () => {
+    const { definition: obscuraFetch } = await import('../src/tools/network/obscura');
+    const res = await obscuraFetch.handler(
+      { url: 'https://example.com', dump: 'bogus' },
+      { cwd: process.cwd() } as any,
+    );
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('Invalid dump');
+  });
+});

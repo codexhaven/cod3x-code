@@ -8,7 +8,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * browser integration, and debug trail visualization
  * ═══════════════════════════════════════════════════════════════
  */
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Box, Text, useInput, useApp, useStdout } from 'ink';
 import { ChatInterface, inputRowsForHeight } from '../ui/chat.js';
 import { filterCommands, SLASH_COMMANDS } from '../ui/slash-commands.js';
@@ -104,6 +104,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         llmFactory,
         platform,
     });
+    // Ref mirror of `messages` so handleSendMessage (useCallback without
+    // dep array) can read the latest conversation when building swarm context.
+    const messagesRef = useRef([]);
+    messagesRef.current = messages;
     // Real tool schemas for the system prompt (names alone left the model
     // guessing parameter names, so calls failed and it served shelf answers).
     const toolsDoc = toolRegistry.list()
@@ -360,7 +364,16 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 const objective = content.replace('!swarm ', '').replace('use swarm', '').trim();
                 sendMessage(content, 'user');
                 agentOrchestrator.setProgressCallback?.((msg) => sendMessage(msg, 'system'));
-                const result = await agentOrchestrator.executeSwarm(objective);
+                // Pass prior conversation as context so follow-up messages in
+                // swarm mode stay connected to what was asked/answered before
+                // (e.g. "check this dir" then "mcp is not configured?").
+                const convo = (messagesRef.current || [])
+                    .filter((m) => m?.content && m.content.trim())
+                    .slice(-10)
+                    .map((m) => `${m.role}: ${m.content.slice(0, 400)}`)
+                    .join('\n');
+                const swarmContext = convo ? `Previous conversation (for continuity):\n${convo}` : undefined;
+                const result = await agentOrchestrator.executeSwarm(objective, swarmContext);
                 agentOrchestrator.setProgressCallback?.(null);
                 sendMessage(result.output || result.summary, 'assistant');
                 addStep('agent_call', 'Swarm execution completed', { output: result.summary });
@@ -645,7 +658,13 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     const objective = args.join(' ');
                     setStatusMessage('Running swarm...');
                     agentOrchestrator.setProgressCallback?.((msg) => sendMessage(msg, 'system'));
-                    const result = await agentOrchestrator.executeSwarm(objective);
+                    const convo = (messagesRef.current || [])
+                        .filter((m) => m?.content && m.content.trim())
+                        .slice(-10)
+                        .map((m) => `${m.role}: ${m.content.slice(0, 400)}`)
+                        .join('\n');
+                    const swarmContext = convo ? `Previous conversation (for continuity):\n${convo}` : undefined;
+                    const result = await agentOrchestrator.executeSwarm(objective, swarmContext);
                     agentOrchestrator.setProgressCallback?.(null);
                     sendMessage(result.output || result.summary, 'assistant');
                     setStatusMessage('Swarm complete');

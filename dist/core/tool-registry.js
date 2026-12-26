@@ -55,10 +55,11 @@ import * as fileSearch from '../tools/search/file-search.js';
 import * as generateDocs from '../tools/docs/generate-docs.js';
 import * as updateChangelog from '../tools/docs/update-changelog.js';
 import * as readmeGenerator from '../tools/docs/readme-generator.js';
-// ─── Network Tools (3) ───
+// ─── Network Tools (4) ───
 import * as fetchURL from '../tools/network/fetch.js';
 import * as downloadFile from '../tools/network/download.js';
 import * as webSearch from '../tools/network/web-search.js';
+import * as obscuraFetch from '../tools/network/obscura.js';
 // ─── Database Tools (2) ───
 import * as dbQuery from '../tools/database/query.js';
 import * as dbMigrate from '../tools/database/migrate.js';
@@ -383,12 +384,13 @@ export class ToolRegistry {
         this.register(think.definition);
         this.register(complexPrompt.definition);
         this.register(multiStep.definition);
-        // Browser (5)
+        // Browser (6)
         this.register(browsePage.definition);
         this.register(scrapeContent.definition);
         this.register(screenshotPage.definition);
         this.register(clickElement.definition);
         this.register(fillForm.definition);
+        this.register(obscuraFetch.definition);
         // Debug (5)
         this.register(trailStart.definition);
         this.register(trailStop.definition);

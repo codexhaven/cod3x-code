@@ -64,10 +64,11 @@ import * as generateDocs from '@tools/docs/generate-docs';
 import * as updateChangelog from '@tools/docs/update-changelog';
 import * as readmeGenerator from '@tools/docs/readme-generator';
 
-// ─── Network Tools (3) ───
+// ─── Network Tools (4) ───
 import * as fetchURL from '@tools/network/fetch';
 import * as downloadFile from '@tools/network/download';
 import * as webSearch from '@tools/network/web-search';
+import * as obscuraFetch from '@tools/network/obscura';
 
 // ─── Database Tools (2) ───
 import * as dbQuery from '@tools/database/query';
@@ -435,12 +436,13 @@ export class ToolRegistry implements IToolRegistry {
     this.register(complexPrompt.definition);
     this.register(multiStep.definition);
 
-    // Browser (5)
+    // Browser (6)
     this.register(browsePage.definition);
     this.register(scrapeContent.definition);
     this.register(screenshotPage.definition);
     this.register(clickElement.definition);
     this.register(fillForm.definition);
+    this.register(obscuraFetch.definition);
 
     // Debug (5)
     this.register(trailStart.definition);
