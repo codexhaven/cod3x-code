@@ -20,6 +20,8 @@ import { useTools } from '../hooks/use-tools.js';
 import { useStreaming } from '../hooks/use-streaming.js';
 import { useTrail } from '../hooks/use-trail.js';
 import { installedSummary, toolRequirements } from '../tools/availability.js';
+import { mkdirSync } from 'fs';
+import { resolve as resolvePath } from 'path';
 import { extractFirstToolCall, stripToolCallMarkup } from '../utils/tool-call.js';
 const THEMES = {
     codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
@@ -122,6 +124,39 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     messagesRef.current = messages;
     const isThinkingRef = useRef(false);
     isThinkingRef.current = isThinking;
+    // Live sandbox toggle (Settings panel / /settings sandbox): mirrors
+    // main.tsx applySandbox — mkdir + chdir into the root and set
+    // COD3X_SANDBOX_ROOT so the registry enforces confinement immediately.
+    const sandboxPrevCwdRef = useRef(null);
+    const setSandboxEnabled = (on, dir) => {
+        if (on) {
+            const raw = dir || process.env.COD3X_SANDBOX || '';
+            const root = (!raw || raw === '1')
+                ? `${platform.homeDir}/.cod3x/workspace`
+                : resolvePath(raw.startsWith('~/') ? `${platform.homeDir}/${raw.slice(2)}` : raw);
+            try {
+                mkdirSync(root, { recursive: true });
+                if (!process.env.COD3X_SANDBOX_ROOT)
+                    sandboxPrevCwdRef.current = process.cwd();
+                process.chdir(root);
+                process.env.COD3X_SANDBOX_ROOT = root;
+                return root;
+            }
+            catch {
+                return '';
+            }
+        }
+        delete process.env.COD3X_SANDBOX_ROOT;
+        const prev = sandboxPrevCwdRef.current;
+        if (prev) {
+            try {
+                process.chdir(prev);
+            }
+            catch { /* cwd gone */ }
+            sandboxPrevCwdRef.current = null;
+        }
+        return '';
+    };
     // --- Session tabs -------------------------------------------------------
     // Snapshot the active session (live messages + live provider/model from
     // config) into the sessions list, as a fresh copy for state updates.
@@ -326,13 +361,30 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 sendMessage(`Debug trail ${config.debug.trailEnabled ? 'enabled' : 'disabled'} (this session)`, 'system');
             }
             else if (idx === 6) {
+                if (process.env.COD3X_SANDBOX_ROOT) {
+                    setSandboxEnabled(false);
+                    setStatusMessage(`Sandbox: off · cwd ${process.cwd()}`);
+                    sendMessage(`Sandbox disabled — back in ${process.cwd()} (writes no longer confined)`, 'system');
+                }
+                else {
+                    const root = setSandboxEnabled(true);
+                    if (root) {
+                        setStatusMessage(`Sandbox: ${root}`);
+                        sendMessage(`Sandbox enabled: ${root} — operate here by default; writes outside it are refused, reads of named paths allowed.`, 'system');
+                    }
+                    else {
+                        sendMessage('Could not create the sandbox directory (~/.cod3x/workspace). Check permissions / /doctor.', 'system');
+                    }
+                }
+            }
+            else if (idx === 7) {
                 void (async () => {
                     const { doctorCommand } = await import('../commands/doctor.js');
                     await doctorCommand.execute();
                     sendMessage('Diagnostics printed above (doctor).', 'system');
                 })();
             }
-            else if (idx === 7) {
+            else if (idx === 8) {
                 sendMessage(`Cod3x Status:\n  Project: ${config.name}\n  Model: ${config.ai.model}\n  Provider: ${config.ai.provider}\n  Platform: ${platform.type}\n  Tools: ${toolRegistry.list().length}\n  Agents: ${agentOrchestrator.getAgents().length}\n  Swarm: ${config.swarm.enabled ? 'on' : 'off'}\n  Browser: ${config.browser.enabled ? 'on' : 'off'}\n  Trail: ${config.debug.trailEnabled ? 'on' : 'off'}`, 'system');
             }
             return;
@@ -832,6 +884,39 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     }
                     break;
                 }
+                if (section === 'sandbox') {
+                    const arg = (args[1] || '').toLowerCase();
+                    if (arg === 'off') {
+                        setSandboxEnabled(false);
+                        setStatusMessage('Sandbox: off');
+                        sendMessage(`Sandbox disabled — working directory: ${process.cwd()}`, 'system');
+                    }
+                    else {
+                        const dir = args.length > 1 && arg !== 'on' ? args.slice(1).join(' ') : undefined;
+                        const root = setSandboxEnabled(true, dir);
+                        if (root) {
+                            setStatusMessage(`Sandbox: ${root}`);
+                            sendMessage(`Sandbox enabled: ${root} — writes outside it are refused; reads of explicitly named paths remain allowed.`, 'system');
+                        }
+                        else {
+                            sendMessage('Could not create the sandbox directory. Check permissions / /doctor.', 'system');
+                        }
+                    }
+                    break;
+                }
+                if (section === 'browser') {
+                    const arg = (args[1] || '').toLowerCase();
+                    if (arg === 'on' || arg === 'off' || arg === '') {
+                        config.browser.enabled = arg === '' ? !config.browser.enabled : arg === 'on';
+                        config.features.browser = config.browser.enabled;
+                        setStatusMessage(`Browser: ${config.browser.enabled ? 'on' : 'off'}`);
+                        sendMessage(`Browser tools ${config.browser.enabled ? 'enabled' : 'disabled'} (this session)`, 'system');
+                    }
+                    else {
+                        sendMessage('Usage: /settings browser on|off', 'system');
+                    }
+                    break;
+                }
                 if (section === 'doctor') {
                     const { doctorCommand } = await import('../commands/doctor.js');
                     await doctorCommand.execute();
@@ -843,7 +928,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     break;
                 }
                 if (section) {
-                    sendMessage(`Unknown settings section: ${args[0]}\nSections: model, provider, theme, temperature, doctor, status — or /settings with no args for the hub.`, 'system');
+                    sendMessage(`Unknown settings section: ${args[0]}\nSections: model, provider, theme, temperature, sandbox, browser, doctor, status — or /settings with no args for the hub.`, 'system');
                     break;
                 }
                 const sandboxLine = process.env.COD3X_SANDBOX_ROOT ? process.env.COD3X_SANDBOX_ROOT : 'NOT configured';
@@ -857,6 +942,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         `Temperature: ${config.ai.temperature} (Enter cycles 0/.3/.7/1/1.5)`,
                         `Browser tools: ${config.browser.enabled ? 'on' : 'off'} (Enter toggles)`,
                         `Debug trail: ${config.debug.trailEnabled ? 'on' : 'off'} (Enter toggles)`,
+                        `Sandbox: ${process.env.COD3X_SANDBOX_ROOT || 'NOT configured'} (Enter ${process.env.COD3X_SANDBOX_ROOT ? 'disables' : 'enables'})`,
                         'Diagnostics (doctor)',
                         'Status',
                     ],
