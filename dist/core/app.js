@@ -254,7 +254,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const installed = installedSummary();
     const envDoc = [
         'ENVIRONMENT (real values on this device — trust these over habits from other systems):',
-        `- This session: you are model "${config.ai.model || '(provider default model)'}" running via provider "${config.ai.provider}" inside Cod3x Code. If asked which model/provider you are, answer with these exact values directly — you DO know this session; never claim you lack introspection or cannot see it.`,
+        `- This session (background config): model "${config.ai.model || '(provider default model)'}" via provider "${config.ai.provider}", running inside Cod3x Code. You are Cod3x — identify as Cod3x, never lead with these names. Only if the user explicitly asks which model/provider is configured, answer with these exact values (you DO know this session; never claim you lack introspection).`,
         `- Working directory: ${process.cwd()} (relative tool paths resolve here)`,
         `- Home directory: ${platform.homeDir}`,
         `- Platform: ${platform.type} (shell: ${platform.shell})`,

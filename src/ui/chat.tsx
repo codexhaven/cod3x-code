@@ -298,9 +298,13 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // paletteOpen/suggestions here are render-state; the ref-state handler
   // below keeps editing correct regardless.
   const composerRows = INPUT_ROWS + 1; // hint line only (no composer box borders)
-  // Live streaming bubble: cap its display to the tail so a long answer
-  // can never push the frame past the terminal height mid-stream.
-  const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 4) - composerRows - 6);
+  // WORKBENCH (borrowed space, OpenCode-style): tool calls and live
+  // output run in this fixed-height area BELOW the transcript; the
+  // super-agent's formatted final answer lands in the transcript
+  // above. Transcript budget always excludes these rows, so tool
+  // activity can never resize/resize-fight printed lines (no shake).
+  const WORKBENCH_ROWS = 5;
+  const streamCapLines = WORKBENCH_ROWS - 1;
   const streamDisplayText = streamingText
     ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
     : '';
@@ -309,12 +313,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // resizes against already-printed lines every token and Ink shakes.
   // Streaming text itself now flows INTO the transcript window below
   // (tail-following lines) instead of a competing growing box.
-  // Expanded masked-step details occupy real rows in the budget.
-  const detailsCap = Math.max(2, Math.floor(Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - 6) / 2));
-  const displayDetails = activityExpanded && activityDetails?.length ? activityDetails.slice(-detailsCap) : [];
-  const detailsRows = displayDetails.length
-    + (activityExpanded && (activityDetails?.length || 0) > displayDetails.length ? 1 : 0);
-  const thinkingRows = 3 + detailsRows;
+  // Expanded masked-step details live INSIDE the workbench (tail-capped
+  // to its rows) — expanding them never resizes the transcript either.
+  const displayDetails = activityExpanded && activityDetails?.length ? activityDetails.slice(-(WORKBENCH_ROWS - 1)) : [];
+  const thinkingRows = WORKBENCH_ROWS;
   // Panels (palette/trail) get only the rows actually left after chrome +
   // composer; otherwise opening the palette overflows small terminals
   // and the header scrolls off (shake). paletteItems additionally bounds
@@ -341,13 +343,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   messages.forEach((m, idx) => {
     for (const ln of wrapLines(m.content, msgWrapWidth)) allLines.push({ text: ln, role: m.role, msgIdx: idx });
   });
-  // Ephemeral streaming entry at the tail (same window/budget as real
-  // messages — occupies sequential lines, never a competing box).
-  if (streamDisplayText) {
-    for (const ln of wrapLines(streamDisplayText, msgWrapWidth)) {
-      allLines.push({ text: ln, role: 'assistant', msgIdx: messages.length });
-    }
-  }
   const linesBudget = Math.max(1, rawLineBudget - (allLines.length > rawLineBudget ? 1 : 0));
   const maxScrollOffset = Math.max(0, allLines.length - linesBudget);
   const effScrollOffset = Math.min(scrollOffset, maxScrollOffset);
@@ -508,12 +503,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           }
           return;
         }
-        if (activityText && onToggleActivity) {
-          const visibleCount = windowEnd - windowStart;
-          const summaryRow = 1 + (hiddenLinesAbove > 0 ? 1 : 0) + visibleCount
-            + (summaryIdx >= 0 ? detailsRows : 0)
-            + 1;
-          if (ty === summaryRow) { onToggleActivity(); return; }
+        if ((activityText || displayDetails.length) && onToggleActivity) {
+          // Counter line is the workbench's bottom row (fixed position).
+          if (ty === composerFirstRow - 1) { onToggleActivity(); return; }
         }
         return;
       }
@@ -719,6 +711,29 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     return () => { stdout.off?.('resize', onResize); };
   }, [stdout]);
 
+  // Workbench contents (borrowed space): live stream tail / expanded
+  // step details / spinner / activity counter — tail-capped to the
+  // fixed workbench height so the frame never changes height.
+  const workbenchNodes: React.ReactNode[] = [];
+  if (streamDisplayText) {
+    wrapLines(streamDisplayText, msgWrapWidth).slice(-(WORKBENCH_ROWS - 1)).forEach((ln, i) => {
+      workbenchNodes.push(<Text key={`w${i}`} dimColor>{ln}</Text>);
+    });
+  } else {
+    displayDetails.forEach((d, i) => {
+      workbenchNodes.push(<Text key={`w${i}`} dimColor>{fitText(d, Math.max(8, termWidth - 6))}</Text>);
+    });
+  }
+  if (isThinking && !streamDisplayText) {
+    workbenchNodes.push(<Text key="wspin" color="yellow"><Spinner /> Thinking...</Text>);
+  } else if (isStreaming && !streamDisplayText) {
+    workbenchNodes.push(<Text key="wspin" color="cyan">Streaming...</Text>);
+  }
+  if (activityText) {
+    workbenchNodes.push(<Text key="wact" dimColor>{activityText}</Text>);
+  }
+  const workbenchVisible = workbenchNodes.slice(-WORKBENCH_ROWS);
+
   return (
     <Box flexDirection="column" flexGrow={1}>
       {/* Messages Area */}
@@ -729,31 +744,15 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         {visibleMessages.map((msg, idx) => (
           <React.Fragment key={idx}>
             <MessageBubble message={msg} config={config} />
-            {idx === summaryIdx && displayDetails.map((d, di) => (
-              <Box key={di} paddingX={2}>
-                <Text dimColor>{fitText('  ' + d, Math.max(8, termWidth - 6))}</Text>
-              </Box>
-            ))}
           </React.Fragment>
         ))}
-        {activityText && (
-          <Box paddingX={2}>
-            <Text dimColor>{activityText}</Text>
-          </Box>
-        )}
-        {isThinking && (
-          <Box paddingX={2} paddingY={1}>
-            <Text color="yellow">
-              <Spinner /> Thinking...
-            </Text>
-          </Box>
-        )}
-        {isStreaming && !streamDisplayText && (
-          <Box paddingX={2} paddingY={1}>
-            <Text color="cyan">Streaming...</Text>
-          </Box>
-        )}
         
+      {/* Workbench — borrowed space where tool calls live/stream;
+          the formatted final answer lands in the transcript above. */}
+      <Box flexDirection="column" justifyContent="flex-end" height={WORKBENCH_ROWS} paddingX={2}>
+        {workbenchVisible}
+      </Box>
+
         {/* Trail Panel */}
         {trail && trail.steps.length > 0 && (
           <Box flexDirection="column" borderStyle="single" borderColor="gray" paddingX={1} marginY={1}>

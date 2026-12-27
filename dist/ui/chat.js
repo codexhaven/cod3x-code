@@ -314,9 +314,13 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // paletteOpen/suggestions here are render-state; the ref-state handler
     // below keeps editing correct regardless.
     const composerRows = INPUT_ROWS + 1; // hint line only (no composer box borders)
-    // Live streaming bubble: cap its display to the tail so a long answer
-    // can never push the frame past the terminal height mid-stream.
-    const streamCapLines = Math.max(2, termHeight - (chromeRows ?? 4) - composerRows - 6);
+    // WORKBENCH (borrowed space, OpenCode-style): tool calls and live
+    // output run in this fixed-height area BELOW the transcript; the
+    // super-agent's formatted final answer lands in the transcript
+    // above. Transcript budget always excludes these rows, so tool
+    // activity can never resize/resize-fight printed lines (no shake).
+    const WORKBENCH_ROWS = 5;
+    const streamCapLines = WORKBENCH_ROWS - 1;
     const streamDisplayText = streamingText
         ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
         : '';
@@ -325,12 +329,10 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // resizes against already-printed lines every token and Ink shakes.
     // Streaming text itself now flows INTO the transcript window below
     // (tail-following lines) instead of a competing growing box.
-    // Expanded masked-step details occupy real rows in the budget.
-    const detailsCap = Math.max(2, Math.floor(Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - 6) / 2));
-    const displayDetails = activityExpanded && activityDetails?.length ? activityDetails.slice(-detailsCap) : [];
-    const detailsRows = displayDetails.length
-        + (activityExpanded && (activityDetails?.length || 0) > displayDetails.length ? 1 : 0);
-    const thinkingRows = 3 + detailsRows;
+    // Expanded masked-step details live INSIDE the workbench (tail-capped
+    // to its rows) — expanding them never resizes the transcript either.
+    const displayDetails = activityExpanded && activityDetails?.length ? activityDetails.slice(-(WORKBENCH_ROWS - 1)) : [];
+    const thinkingRows = WORKBENCH_ROWS;
     // Panels (palette/trail) get only the rows actually left after chrome +
     // composer; otherwise opening the palette overflows small terminals
     // and the header scrolls off (shake). paletteItems additionally bounds
@@ -355,13 +357,6 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         for (const ln of wrapLines(m.content, msgWrapWidth))
             allLines.push({ text: ln, role: m.role, msgIdx: idx });
     });
-    // Ephemeral streaming entry at the tail (same window/budget as real
-    // messages — occupies sequential lines, never a competing box).
-    if (streamDisplayText) {
-        for (const ln of wrapLines(streamDisplayText, msgWrapWidth)) {
-            allLines.push({ text: ln, role: 'assistant', msgIdx: messages.length });
-        }
-    }
     const linesBudget = Math.max(1, rawLineBudget - (allLines.length > rawLineBudget ? 1 : 0));
     const maxScrollOffset = Math.max(0, allLines.length - linesBudget);
     const effScrollOffset = Math.min(scrollOffset, maxScrollOffset);
@@ -536,12 +531,9 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                     }
                     return;
                 }
-                if (activityText && onToggleActivity) {
-                    const visibleCount = windowEnd - windowStart;
-                    const summaryRow = 1 + (hiddenLinesAbove > 0 ? 1 : 0) + visibleCount
-                        + (summaryIdx >= 0 ? detailsRows : 0)
-                        + 1;
-                    if (ty === summaryRow) {
+                if ((activityText || displayDetails.length) && onToggleActivity) {
+                    // Counter line is the workbench's bottom row (fixed position).
+                    if (ty === composerFirstRow - 1) {
                         onToggleActivity();
                         return;
                     }
@@ -788,7 +780,31 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         stdout.on('resize', onResize);
         return () => { stdout.off?.('resize', onResize); };
     }, [stdout]);
-    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenLinesAbove > 0 && (_jsx(Text, { dimColor: true, children: fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth)) })), visibleMessages.map((msg, idx) => (_jsxs(React.Fragment, { children: [_jsx(MessageBubble, { message: msg, config: config }), idx === summaryIdx && displayDetails.map((d, di) => (_jsx(Box, { paddingX: 2, children: _jsx(Text, { dimColor: true, children: fitText('  ' + d, Math.max(8, termWidth - 6)) }) }, di)))] }, idx))), activityText && (_jsx(Box, { paddingX: 2, children: _jsx(Text, { dimColor: true, children: activityText }) })), isThinking && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }) })), isStreaming && !streamDisplayText && (_jsx(Box, { paddingX: 2, paddingY: 1, children: _jsx(Text, { color: "cyan", children: "Streaming..." }) })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
+    // Workbench contents (borrowed space): live stream tail / expanded
+    // step details / spinner / activity counter — tail-capped to the
+    // fixed workbench height so the frame never changes height.
+    const workbenchNodes = [];
+    if (streamDisplayText) {
+        wrapLines(streamDisplayText, msgWrapWidth).slice(-(WORKBENCH_ROWS - 1)).forEach((ln, i) => {
+            workbenchNodes.push(_jsx(Text, { dimColor: true, children: ln }, `w${i}`));
+        });
+    }
+    else {
+        displayDetails.forEach((d, i) => {
+            workbenchNodes.push(_jsx(Text, { dimColor: true, children: fitText(d, Math.max(8, termWidth - 6)) }, `w${i}`));
+        });
+    }
+    if (isThinking && !streamDisplayText) {
+        workbenchNodes.push(_jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }, "wspin"));
+    }
+    else if (isStreaming && !streamDisplayText) {
+        workbenchNodes.push(_jsx(Text, { color: "cyan", children: "Streaming..." }, "wspin"));
+    }
+    if (activityText) {
+        workbenchNodes.push(_jsx(Text, { dimColor: true, children: activityText }, "wact"));
+    }
+    const workbenchVisible = workbenchNodes.slice(-WORKBENCH_ROWS);
+    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenLinesAbove > 0 && (_jsx(Text, { dimColor: true, children: fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth)) })), visibleMessages.map((msg, idx) => (_jsx(React.Fragment, { children: _jsx(MessageBubble, { message: msg, config: config }) }, idx))), _jsx(Box, { flexDirection: "column", justifyContent: "flex-end", height: WORKBENCH_ROWS, paddingX: 2, children: workbenchVisible }), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
                         const gi = paletteStart + i;
                         return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));
                     }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { paddingX: 1, flexDirection: "column", height: INPUT_ROWS, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [isThinking ? '...' : '>', " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText('Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
