@@ -612,6 +612,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 const stepDetails = [];
                 let failedTools = 0;
                 const failStreak = {};
+                let toolsUsed = 0;
+                let scrutinized = false;
+                const turnEvidence = [];
                 setActivityExpanded(false);
                 const refreshActivity = () => {
                     const s = formatActivity(activity);
@@ -620,24 +623,43 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setActivityText('');
                 for (let turn = 0; turn < MAX_TURNS; turn++) {
                     setStatusMessage(`Turn ${turn + 1}/${MAX_TURNS}...`);
-                    const response = await streamResponse(currentPrompt, priorHistory, (text) => {
+                    let response = await streamResponse(currentPrompt, priorHistory, (text) => {
                         setStreamingText(stripToolMarkup(text));
                     });
                     setStreamingText('');
                     // Parse tool calls from response (tolerant extractor: typo'd
                     // tags / fused calls salvage the first call cleanly instead
                     // of capturing a garbage name spanning two calls).
-                    const toolCall = extractFirstToolCall(response);
+                    let toolCall = extractFirstToolCall(response);
                     if (!toolCall || !toolCall.name) {
-                        if (!response.trim()) {
-                            finalResponse = '__EMPTY_RESPONSE__';
+                        const cleaned = stripToolMarkup(response).trim();
+                        // SCRUTINY PASS (super-agent check): the central model must
+                        // verify its draft against the ORIGINAL request + tool
+                        // evidence before serving — this is what stops drift
+                        // (answering a neighbouring topic, wrong project/path, or
+                        // a part never actually evidenced). One pass per turn max;
+                        // if evidence is missing it fetches ONE more tool result.
+                        if (cleaned && toolsUsed > 0 && !scrutinized) {
+                            scrutinized = true;
+                            const evidence = turnEvidence.slice(-4).join('\n---\n').slice(0, 4000);
+                            const scr = await streamResponse(`SCRUTINY PASS — check your own work before serving it.\n\nORIGINAL REQUEST:\n${enhancedContent.slice(0, 2000)}\n\nTOOL EVIDENCE FROM THIS TURN:\n${evidence || '(none)'}\n\nYOUR DRAFT ANSWER:\n${cleaned.slice(0, 3000)}\n\nDoes the draft fully answer the ORIGINAL request — every part of it, about the right subject/path — using only this evidence?\n- If YES: output the draft answer unchanged, nothing else.\n- If NO (a part is missing, the subject/path is wrong, or evidence is insufficient): output ONLY one tool call (the usual <cod3x-tool> format) that gets the missing evidence. No prose.`, priorHistory);
+                            const scrCall = extractFirstToolCall(scr);
+                            if (scrCall?.name) {
+                                toolCall = scrCall;
+                                response = scr;
+                            }
+                            else {
+                                const scrCleaned = stripToolMarkup(scr).trim();
+                                finalResponse = scrCleaned || cleaned;
+                                break;
+                            }
                         }
                         else {
-                            const cleaned = stripToolMarkup(response).trim();
-                            finalResponse = cleaned ? cleaned : '__EMPTY_RESPONSE__';
+                            finalResponse = !response.trim() ? '__EMPTY_RESPONSE__' : (cleaned || '__EMPTY_RESPONSE__');
+                            break;
                         }
-                        break;
                     }
+                    toolsUsed++;
                     // Show the cook's plan/narration (text around the tool call)
                     // instead of discarding it and serving only the final answer.
                     // Cap it: reasoning models can ramble for tens of thousands of
@@ -673,6 +695,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const errText = result.error ? String(result.error) : '';
                         const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
                             .filter(Boolean).join('\n') || 'Done';
+                        turnEvidence.push(combined.slice(0, 800));
                         const streak = result.success ? 0 : (failStreak[toolName] = (failStreak[toolName] || 0) + 1);
                         if (result.success)
                             failStreak[toolName] = 0;
