@@ -27,6 +27,15 @@ interface ChatInterfaceProps {
     /** Per-step details revealed under the masked summary (Ctrl+O). */
     activityDetails?: string[];
     activityExpanded?: boolean;
+    /** Toggle masked-step details (tap on the '+ N commands' line). */
+    onToggleActivity?: () => void;
+    /** Tap hit-rects (1-based columns) for session tabs on the top row. */
+    tabRects?: {
+        start: number;
+        end: number;
+    }[];
+    /** Switch session by tab tap (touch terminals). */
+    onTapSession?: (index: number) => void;
 }
 /** Composer is always exactly this many content rows tall (plus borders),
  *  so typing more lines scrolls inside the box instead of growing it and

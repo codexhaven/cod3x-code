@@ -24,7 +24,7 @@ import {
 import { ChatInterface, inputRowsForHeight } from '@ui/chat';
 import { filterCommands, SLASH_COMMANDS } from '@ui/slash-commands';
 import { StatusBar } from '@ui/status-bar';
-import { Tabs, MAX_SESSION_TABS, sessionLabelFromPrompt } from '@ui/tabs';
+import { Tabs, MAX_SESSION_TABS, sessionLabelFromPrompt, computeTabRects } from '@ui/tabs';
 import { fitText } from '@ui/header-utils';
 import { useConversation } from '@hooks/use-conversation';
 import { useTools } from '@hooks/use-tools';
@@ -1064,12 +1064,15 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker]
   );
 
+  const displayTabs = sessions.map((s, i) => i === activeSessionIdx
+    ? { ...s, provider: config.ai.provider as string, model: config.ai.model || '' }
+    : s);
+  const tabRects = computeTabRects(displayTabs, termWidth);
+
   return (
     <Box flexDirection="column" height="100%">
       <Tabs
-        tabs={sessions.map((s, i) => i === activeSessionIdx
-          ? { ...s, provider: config.ai.provider as string, model: config.ai.model || '' }
-          : s)}
+        tabs={displayTabs}
         activeIndex={activeSessionIdx}
         model={config.ai.model}
         provider={config.ai.provider as string}
@@ -1083,6 +1086,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           activityText={activityText}
           activityDetails={activityDetails}
           activityExpanded={activityExpanded}
+          onToggleActivity={() => setActivityExpanded((v) => !v)}
+          tabRects={tabRects}
+          onTapSession={switchSession}
           pickerActive={!!picker}
           messages={messages}
           onSendMessage={handleSendMessage}

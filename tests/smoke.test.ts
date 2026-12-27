@@ -416,3 +416,21 @@ describe('bash tool refinements', () => {
     expect(fs.existsSync((res.data as any).logFile)).toBe(true);
   });
 });
+
+describe('tab tap rects (touch switching)', () => {
+  it('lays out ordered, disjoint rects starting after the padding', async () => {
+    const { computeTabRects } = await import('../src/ui/tabs');
+    const rects = computeTabRects([{ id: 1, label: 'S1' }, { id: 2, label: 'hello world prompt' }], 72);
+    expect(rects).toHaveLength(2);
+    expect(rects[0].start).toBe(2);
+    expect(rects[0].end).toBeLessThan(rects[1].start);
+    expect(rects[1].start).toBe(8);
+  });
+
+  it('includes the short model in rects on wide terminals', async () => {
+    const { computeTabRects } = await import('../src/ui/tabs');
+    const wide = computeTabRects([{ id: 1, label: 'S1', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' }], 120);
+    const narrow = computeTabRects([{ id: 1, label: 'S1', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' }], 72);
+    expect(wide[0].end).toBeGreaterThan(narrow[0].end);
+  });
+});

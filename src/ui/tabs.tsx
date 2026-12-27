@@ -33,6 +33,30 @@ export function sessionLabelFromPrompt(text: string): string {
   return t;
 }
 
+/** Label width cap by terminal width (keeps the tab bar on one row). */
+export function tabLabelMax(width: number): number {
+  return width >= 84 ? 28 : width >= 56 ? 18 : 12;
+}
+
+/**
+ * 1-based screen-column rects of each rendered tab (same layout math as
+ * the Tabs component: 1-col left padding, 2-col separators, labels
+ * fitText-capped, model suffix only on wide terminals). Used for tap
+ * hit-testing on touch terminals (Termux forwards touches as mouse).
+ */
+export function computeTabRects(tabs: SessionTabInfo[], width: number): { start: number; end: number }[] {
+  const labelMax = tabLabelMax(width);
+  const showModels = width >= 84;
+  let x = 2; // paddingX=1 → first content column is 2 (1-based)
+  return tabs.map((t, i) => {
+    if (i > 0) x += 2; // separator
+    const inner = ` ${fitText(t.label, labelMax)}${showModels && t.model ? ` ${displayModel(t.model, 14)}` : ''} `;
+    const rect = { start: x, end: x + inner.length - 1 };
+    x += inner.length;
+    return rect;
+  });
+}
+
 interface TabsProps {
   /** Session tabs to render (max MAX_SESSION_TABS). */
   tabs: SessionTabInfo[];
@@ -55,7 +79,7 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeIndex, model, provider, 
     ? fitText(`${displayModel(model, width < 90 ? 16 : 28)} · ${provider}`, Math.max(8, width - 36))
     : '';
   const showModels = width >= 84;
-  const labelMax = width >= 84 ? 28 : width >= 56 ? 18 : 12;
+  const labelMax = tabLabelMax(width);
   return (
     <Box justifyContent="space-between" paddingX={1}>
       <Box>

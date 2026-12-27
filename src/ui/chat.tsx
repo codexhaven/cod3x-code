@@ -32,6 +32,12 @@ interface ChatInterfaceProps {
   /** Per-step details revealed under the masked summary (Ctrl+O). */
   activityDetails?: string[];
   activityExpanded?: boolean;
+  /** Toggle masked-step details (tap on the '+ N commands' line). */
+  onToggleActivity?: () => void;
+  /** Tap hit-rects (1-based columns) for session tabs on the top row. */
+  tabRects?: { start: number; end: number }[];
+  /** Switch session by tab tap (touch terminals). */
+  onTapSession?: (index: number) => void;
 }
 
 /** Composer is always exactly this many content rows tall (plus borders),
@@ -216,6 +222,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   activityText,
   activityDetails,
   activityExpanded,
+  onToggleActivity,
+  tabRects,
+  onTapSession,
 }) => {
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -467,6 +476,38 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       const btn = key.mouseButton || 0;
       if (btn === 64) setScrollOffset((o) => o + 3); // wheel up -> older
       else if (btn === 65) setScrollOffset((o) => Math.max(0, o - 3)); // wheel down -> newer
+      else if (btn === 0 && !key.mouseRelease) {
+        // Touch tap (Termux forwards taps as mouse presses): tabs switch
+        // sessions, tapping prompt text drops the cursor there, tapping
+        // the '+ N commands' line expands/collapses the masked steps.
+        const tx = key.mouseX || 0;
+        const ty = key.mouseY || 0;
+        if (ty === 1 && tabRects && onTapSession) {
+          const hit = tabRects.findIndex((r) => tx >= r.start && tx <= r.end);
+          if (hit >= 0) { onTapSession(hit); return; }
+        }
+        // Composer rows are anchored above the hint line (last chat row).
+        const belowChat = Math.max(0, (chromeRows ?? 4) - 1); // status/picker/form rows under chat
+        const chatLastRow = termHeight - belowChat;
+        const composerFirstRow = chatLastRow - INPUT_ROWS;
+        if (ty >= composerFirstRow && ty < chatLastRow) {
+          const row = rows[winStart + (ty - composerFirstRow)];
+          if (row) {
+            const col = Math.max(0, Math.min(row.text.length, tx - 4));
+            cursorRef.current = row.start + col;
+            setCursor(cursorRef.current);
+          }
+          return;
+        }
+        if (activityText && onToggleActivity) {
+          const visibleCount = windowEnd - windowStart;
+          const summaryRow = 1 + (hiddenLinesAbove > 0 ? 1 : 0) + visibleCount
+            + (summaryIdx >= 0 ? detailsRows : 0)
+            + (streamDisplayText ? streamBubbleLines : 0) + 1;
+          if (ty === summaryRow) { onToggleActivity(); return; }
+        }
+        return;
+      }
       else if ((btn & 32) && (btn & 3) === 0 && !key.mouseRelease) {
         const y = key.mouseY || 0;
         const lastY = lastMouseYRef.current;
@@ -769,7 +810,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           })
         )}
       </Box>
-      <Text dimColor>{fitText('Enter send · Ctrl+J new line · PgUp/PgDn scroll · Ctrl+O tool details · Ctrl+U clear · Ctrl+A/E home/end', Math.max(10, termWidth))}</Text>
+      <Text dimColor>{fitText('Enter send · tap tabs/prompt/+N · Ctrl+J new line · PgUp/PgDn scroll · Ctrl+O details · Ctrl+U clear', Math.max(10, termWidth))}</Text>
     </Box>
   );
 };
