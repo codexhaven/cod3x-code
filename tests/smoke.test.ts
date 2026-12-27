@@ -402,7 +402,8 @@ describe('bash tool refinements', () => {
     const { definition: bashTool } = await import('../src/tools/execution/bash');
     const res = await bashTool.handler({ command: 'cd /tmp && pwd' }, bashCtx);
     expect(res.success).toBe(true);
-    const expectedTmp = process.env.TMPDIR || '/data/data/com.termux/files/usr/tmp';
+    const os = await import('os');
+    const expectedTmp = process.env.TMPDIR || os.tmpdir();
     expect(String(res.output)).toContain(expectedTmp);
   });
 
