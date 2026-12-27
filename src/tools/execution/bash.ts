@@ -9,7 +9,8 @@
  * ═══════════════════════════════════════════════════════════════
  */
 
-import { exec } from 'child_process';
+import { exec, spawn } from 'child_process';
+import { tmpdir } from 'os';
 import { promisify } from 'util';
 import fs from 'fs';
 import { ToolDefinition, ToolResult, ToolContext } from '@codex-types/index';
@@ -18,7 +19,7 @@ const execAsync = promisify(exec);
 
 export const definition: ToolDefinition = {
   name: 'bash',
-  description: 'Execute shell commands with security controls, timeout, and cross-platform support. Automatically adapts to bash (Unix), cmd/PowerShell (Windows), and Termux.',
+  description: 'Run shell commands (background:true runs long jobs detached, output to a log file). Timeout + security controls; adapts to bash/cmd/Termux.',
   category: 'execution',
   requiresApproval: true,
   parameters: [
@@ -26,6 +27,7 @@ export const definition: ToolDefinition = {
     { name: 'cwd', type: 'string', description: 'Working directory', required: false },
     { name: 'timeout', type: 'number', description: 'Timeout in milliseconds (values under 1000 are treated as seconds)', required: false, default: 120000 },
     { name: 'env', type: 'object', description: 'Environment variables', required: false },
+    { name: 'background', type: 'boolean', description: 'Run detached in background (long jobs: installs, builds, unzips); returns pid + log file path immediately', required: false, default: false },
   ],
   handler: async (params, context): Promise<ToolResult> => {
     let command = params.command as string;
@@ -82,6 +84,11 @@ export const definition: ToolDefinition = {
     }
 
     if (platform.isTermux) {
+      // /tmp is not writable on Termux (Linux habit that kills commands
+      // with 'mkdir: Permission denied') — redirect `cd /tmp` uses to
+      // the real TMPDIR.
+      const tmp = process.env.TMPDIR || tmpdir();
+      command = command.replace(/(^|[;&|]+\s*)cd\s+\/tmp(?=$|[\s;&|])/g, `$1cd ${tmp}`);
       // Ensure Termux PATH is set
       const termuxPrefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
       const termuxPath = `${termuxPrefix}/bin:${termuxPrefix}/local/bin`;
@@ -111,6 +118,30 @@ export const definition: ToolDefinition = {
 
     // Determine shell
     const shell = platform.isWindows ? (process.env.COMSPEC || 'cmd.exe') : (platform.shell || '/bin/bash');
+
+    // Background execution for long jobs: detach, stream output to a log
+    // file, return immediately with pid + log path for follow-up checks.
+    if (params.background === true) {
+      const logFile = `${process.env.TMPDIR || tmpdir()}/cod3x-bg-${Date.now()}.log`;
+      try {
+        const fd = fs.openSync(logFile, 'a');
+        const proc = spawn(shell, ['-c', command], {
+          cwd,
+          env: env ? { ...process.env, ...env } : process.env,
+          detached: true,
+          stdio: ['ignore', fd, fd],
+          windowsHide: platform.isWindows,
+        });
+        proc.unref();
+        return {
+          success: true,
+          output: `Started in background (pid ${proc.pid}). Output log: ${logFile}\nCheck progress/output with read_file or bash 'tail -n 50 <log>'; the job keeps running after this call.`,
+          data: { command, cwd, background: true, pid: proc.pid, logFile },
+        };
+      } catch (e: any) {
+        return { success: false, output: '', error: `Failed to start background job: ${e?.message || e}` };
+      }
+    }
 
     try {
       const execOptions: any = {

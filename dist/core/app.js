@@ -65,6 +65,19 @@ function stripToolMarkup(text) {
     s = s.replace(/^\s*Continue or give final answer\.\s*$/gm, '');
     return s.trimEnd();
 }
+/**
+ * Human-readable one-line summary of a tool call for failure display:
+ * prefers the meaningful param (command/path/file/url) over raw JSON,
+ * so errors read like 'bash: cd $TMPDIR && unzip -o ...' instead of a
+ * truncated JSON dump sliced mid-string.
+ */
+function summarizeToolCall(name, params) {
+    const raw = params?.command || params?.path || params?.file || params?.url || params?.pattern || params?.query || '';
+    const s = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!s)
+        return name;
+    return `${name}: ${s.length > 90 ? s.slice(0, 90) + '…' : s}`;
+}
 export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, onPersistSandbox, }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
@@ -249,6 +262,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         ...(platform.type === 'termux'
             ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like ".". Shared storage (~/storage → /sdcard) exists only after termux-setup-storage: if ~/storage is missing, run it ONCE and wait for the user to tap Allow on the Android permission dialog, then re-check — never loop re-running it or claim it is set up before verifying (ls ~/storage).']
             : []),
+        `- Temp directory: ${process.env.TMPDIR || '/tmp'} — scratch work (mkdir, unzip/extract targets, downloads) goes here. On Termux/Android /tmp is NOT writable — never 'cd /tmp'.`,
         `- Preinstalled dev tools — present: [${installed.present.join(', ') || 'none'}] · missing: [${installed.missing.join(', ') || 'none'}]. Tools check and auto-install known requirements on demand${platform.type === 'termux' ? ' (Termux pkg)' : ''}; if a tool reports a missing binary, install it (${platform.type === 'termux' ? 'Termux: pkg install -y <package>' : 'your package manager'}) and retry.`,
         ...(process.env.COD3X_SANDBOX_ROOT
             ? [`- Sandbox workspace: ${process.env.COD3X_SANDBOX_ROOT} — operate here by default; writes outside it are refused by the tool registry. Reading explicitly named paths outside it is allowed.`]
@@ -589,6 +603,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 sendMessage(content, 'user');
                 let currentPrompt = enhancedContent;
                 let finalResponse = '';
+                let lastToolError = '';
                 const MAX_TURNS = 10;
                 // Masked cooking activity (OpenCode-style): successes collapse
                 // into a live "+ N commands, M edits" counter; failures stay
@@ -666,23 +681,25 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const toolOut = combined.replace(/\s+/g, ' ').trim();
                         if (result.success) {
                             activity[toolCategory(toolName)]++;
-                            stepDetails.push(`${toolName}(${JSON.stringify(toolParams).slice(0, 60)}) → OK`);
+                            stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → OK`);
                             refreshActivity();
                         }
                         else {
                             failedTools++;
-                            stepDetails.push(`${toolName}(${toolParamsForMsg.slice(0, 60)}) → ERROR`);
+                            lastToolError = toolOut.slice(0, 200);
+                            stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → ERROR`);
                             refreshActivity();
-                            sendMessage(`⚙ ${toolName}(${toolParamsForMsg}) → ERROR: ${toolOut.slice(0, 220)}`, 'tool');
+                            sendMessage(`⚙ ${summarizeToolCall(toolName, toolParams)} failed\n${toolOut.slice(0, 300)}`, 'tool');
                         }
                         addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
                     }
                     catch (e) {
                         failedTools++;
-                        stepDetails.push(`${toolNameForMsg}(${toolParamsForMsg.slice(0, 60)}) → ERROR`);
-                        refreshActivity();
-                        sendMessage(`⚙ ${toolNameForMsg}(${toolParamsForMsg}) → ERROR: ${e.message.slice(0, 220)}`, 'tool');
                         const errMsg = e.message || '';
+                        lastToolError = errMsg.slice(0, 200);
+                        stepDetails.push(`${toolNameForMsg} → ERROR`);
+                        refreshActivity();
+                        sendMessage(`⚙ ${toolNameForMsg} failed\n${errMsg.slice(0, 300)}`, 'tool');
                         const isJsonErr = /JSON|Unexpected|Unterminated|invalid/i.test(errMsg);
                         currentPrompt = contBase + '\n<tool_error>' + errMsg + '</tool_error>\n' + (isJsonErr
                             ? 'Your previous tool call was truncated or had invalid JSON — it never ran. Resend ONE complete, SHORT tool call: properly closed <cod3x-tool>...</cod3x-tool> and <cod3x-params>{...}</cod3x-params> with valid JSON. If the command is long, split it into several shorter calls instead of one long string.'
@@ -694,7 +711,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     finalResponse = 'The model returned an empty response. Check /models and /provider — the model name may be invalid for this provider, or the provider rejected the request (see /doctor).';
                 }
                 else if (!finalResponse) {
-                    finalResponse = 'Task incomplete after maximum turns. Please refine your request.';
+                    finalResponse = `Stopped after ${MAX_TURNS} turns without finishing${lastToolError ? ` — last tool error: ${lastToolError}` : ''}. Say "continue" to keep going, or tell me a different approach (e.g. a different directory).`;
                 }
                 const activitySummary = formatActivity(activity);
                 setActivityDetails(stepDetails);

@@ -390,3 +390,29 @@ describe('persisted sandbox config', () => {
     expect(loader.persistedSandbox()).toBeNull();
   });
 });
+
+describe('bash tool refinements', () => {
+  const bashCtx: any = {
+    cwd: process.cwd(),
+    platform: { isTermux: true, isWindows: false, shell: '/bin/bash' },
+    config: { permissions: { blockedCommands: [], autoDenyPatterns: [] }, limits: { maxOutputSize: 100000 } },
+  };
+
+  it('rewrites cd /tmp to the real TMPDIR on Termux', async () => {
+    const { definition: bashTool } = await import('../src/tools/execution/bash');
+    const res = await bashTool.handler({ command: 'cd /tmp && pwd' }, bashCtx);
+    expect(res.success).toBe(true);
+    const expectedTmp = process.env.TMPDIR || '/data/data/com.termux/files/usr/tmp';
+    expect(String(res.output)).toContain(expectedTmp);
+  });
+
+  it('background mode returns a pid + log file immediately', async () => {
+    const fs = await import('fs');
+    const { definition: bashTool } = await import('../src/tools/execution/bash');
+    const res = await bashTool.handler({ command: 'echo bg-hello', background: true }, bashCtx);
+    expect(res.success).toBe(true);
+    expect(String(res.output)).toContain('Started in background');
+    expect((res.data as any)?.pid).toBeTruthy();
+    expect(fs.existsSync((res.data as any).logFile)).toBe(true);
+  });
+});
