@@ -678,6 +678,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           let toolsUsed = 0;
           let scrutinized = false;
           const turnEvidence: string[] = [];
+          let lastDecision = ''; 
           setActivityExpanded(false);
           const refreshActivity = () => {
             const s = formatActivity(activity);
@@ -741,13 +742,21 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             // (log showed a 22k narration carried into each next turn).
             const narration = stripToolMarkup(response).trim();
             const narrationShort = narration.length > 600 ? narration.slice(0, 600) + '…' : narration;
-            // Masked cooking: pre-tool narration ("I'll inspect...") is NOT
-            // posted to the chat — the human eye should only see tool
-            // activity (counter/failures) and the final answer. The
-            // narration still goes back to the model via contBase.
+            // Step reports go on the MAIN STAGE (transcript, in flow order,
+            // one line per decision — scroll follows down); the detailed
+            // tool execution/results stay in the workbench feed below.
+            // Full narration still goes back to the model via contBase.
             if (narrationShort) {
               const decision = narrationShort.split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
-              if (decision) { stepDetails.push(`▸ ${decision.slice(0, 90)}`); refreshActivity(); }
+              if (decision && decision !== lastDecision) {
+                lastDecision = decision;
+                stepDetails.push(`▸ ${decision.slice(0, 90)}`);
+                refreshActivity();
+                // Main-stage step report: the lead announces what it will
+                // do NEXT in the transcript flow (scroll follows down);
+                // tool execution itself stays in the workbench below.
+                sendMessage(decision.slice(0, 200), 'assistant');
+              }
             }
             const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolCall.raw}`;
 

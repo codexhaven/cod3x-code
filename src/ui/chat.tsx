@@ -303,7 +303,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // super-agent's formatted final answer lands in the transcript
   // above. Transcript budget always excludes these rows, so tool
   // activity can never resize/resize-fight printed lines (no shake).
-  const WORKBENCH_ROWS = 5;
+  // Workbench grows with the terminal (uses space that would otherwise
+  // sit empty below the status bar on tall screens); still a FIXED
+  // reservation per height, so the transcript never resizes mid-turn.
+  const WORKBENCH_ROWS = Math.max(5, Math.min(10, Math.floor(termHeight * 0.28)));
   const streamCapLines = WORKBENCH_ROWS - 1;
   const streamDisplayText = streamingText
     ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
@@ -718,12 +721,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // result line from this turn, latest last — collapsed shows the last
   // 2, expanded (tap/Ctrl+O) shows 4. This is how the user follows
   // every step the agent took, OpenCode-style.
-  const progressShown = activityExpanded ? 4 : 2;
+  const progressShown = activityExpanded ? Math.max(2, WORKBENCH_ROWS - 2) : Math.max(2, WORKBENCH_ROWS - 4);
   (activityDetails || []).slice(-progressShown).forEach((d, i) => {
     workbenchNodes.push(<Text key={`w${i}`} dimColor>{fitText(d, Math.max(8, termWidth - 6))}</Text>);
   });
   if (streamDisplayText) {
-    wrapLines(streamDisplayText, msgWrapWidth).slice(-2).forEach((ln, i) => {
+    wrapLines(streamDisplayText, msgWrapWidth).slice(-3).forEach((ln, i) => {
       workbenchNodes.push(<Text key={`ws${i}`}>{ln}</Text>);
     });
   }
