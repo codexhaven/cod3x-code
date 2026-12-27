@@ -144,6 +144,12 @@ program
       if (options.provider) config.ai.provider = (options.provider === 'opencode-proxy' ? 'custom' : options.provider) as any;
       if (options.temperature !== undefined) config.ai.temperature = options.temperature;
       if (options.stream === false) config.features.streaming = false;
+      // Persisted sandbox ([Settings] toggle saved to config.local.json)
+      // applies when no --sandbox flag / COD3X_SANDBOX was given this run.
+      if (!process.env.COD3X_SANDBOX_ROOT) {
+        const persisted = configLoader.persistedSandbox();
+        if (persisted) applySandbox(persisted.root);
+      }
       // Interactive TUI: logger must not write to stdout (it shifts the
       // Ink frame down and interleaves with redraws). File log still kept.
       config.logging.console = false;
@@ -224,6 +230,9 @@ program
           platform={platformInfo}
           onPersistAiSelection={() => {
             void configLoader.saveAiSelection(config.ai.provider as string, config.ai.model).catch(() => {});
+          }}
+          onPersistSandbox={(enabled, root) => {
+            void configLoader.saveSandbox(enabled, root).catch(() => {});
           }}
         />
       );

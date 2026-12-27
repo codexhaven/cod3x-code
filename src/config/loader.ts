@@ -29,6 +29,7 @@ export class ConfigLoader {
   private dataHome: string = path.join(os.homedir(), CONFIG_DIR);
   private portableRoot: string | null = null;
   private localAiSelection: { provider?: string; model?: string } | null = null;
+  private localSandbox: { enabled?: boolean; root?: string; path?: string } | null = null;
 
   constructor() {
     this.config = this.deepClone(defaultConfig);
@@ -83,6 +84,7 @@ export class ConfigLoader {
   async load(cwd: string = process.cwd()): Promise<Config> {
     this.loadedPaths = [];
     this.localAiSelection = null;
+    this.localSandbox = null;
 
     // Detect portable mode first
     const portableRoot = this.getPortableRoot();
@@ -149,6 +151,12 @@ export class ConfigLoader {
         if ('provider' in parsed.ai) this.localAiSelection.provider = parsed.ai.provider;
         if ('model' in parsed.ai) this.localAiSelection.model = parsed.ai.model;
       }
+      if (captureLocalAi && parsed?.sandbox && typeof parsed.sandbox === 'object') {
+        this.localSandbox = {};
+        if ('enabled' in parsed.sandbox) this.localSandbox.enabled = parsed.sandbox.enabled;
+        if ('root' in parsed.sandbox) this.localSandbox.root = parsed.sandbox.root;
+        if ('path' in parsed.sandbox) this.localSandbox.path = parsed.sandbox.path;
+      }
     } catch {
       // File doesn't exist or is invalid, skip
     }
@@ -176,6 +184,36 @@ export class ConfigLoader {
       existing = JSON.parse(await fs.readFile(file, 'utf-8'));
     } catch { /* create fresh */ }
     existing.ai = { ...(existing.ai || {}), provider, model };
+    await fs.writeFile(file, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
+  }
+
+  /**
+   * Persisted sandbox from Level-2 config.local.json, if enabled.
+   * Accepts the canonical {enabled, root} written by saveSandbox and
+   * the {enabled, path} shape models have been known to hand-write;
+   * relative roots resolve against Home.
+   */
+  persistedSandbox(): { enabled: true; root: string } | null {
+    const sb = this.localSandbox;
+    if (!sb || sb.enabled !== true) return null;
+    const raw = (sb.root || sb.path || '').trim();
+    const fallback = path.join(os.homedir(), CONFIG_DIR, 'workspace');
+    let root = raw || fallback;
+    if (root.startsWith('~/')) root = path.join(os.homedir(), root.slice(2));
+    else if (!path.isAbsolute(root)) root = path.resolve(os.homedir(), root);
+    return { enabled: true, root };
+  }
+
+  /** Persist sandbox on/off + root to Level-2 local config (best-effort). */
+  async saveSandbox(enabled: boolean, root: string): Promise<void> {
+    const dir = this.dataHome;
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, 'config.local.json');
+    let existing: any = {};
+    try {
+      existing = JSON.parse(await fs.readFile(file, 'utf-8'));
+    } catch { /* create fresh */ }
+    existing.sandbox = { enabled, root };
     await fs.writeFile(file, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
   }
 

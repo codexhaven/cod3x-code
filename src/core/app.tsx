@@ -94,6 +94,8 @@ interface Cod3xAppProps {
   platform: PlatformInfo;
   /** Persist the current provider+model selection across restarts (best-effort). */
   onPersistAiSelection?: () => void;
+  /** Persist sandbox on/off + root across restarts (best-effort). */
+  onPersistSandbox?: (enabled: boolean, root: string) => void;
 }
 
 export const Cod3xApp: React.FC<Cod3xAppProps> = ({
@@ -108,6 +110,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   llmFactory,
   platform,
   onPersistAiSelection,
+  onPersistSandbox,
 }) => {
   const { exit } = useApp();
   const { stdout } = useStdout();
@@ -288,7 +291,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     `- Platform: ${platform.type} (shell: ${platform.shell})`,
     '- Pronouns: "you" means Cod3x Code (this app) unless clearly otherwise; "self-evaluation/audit of you" means evaluating this app\'s own codebase (find it under Home — usually ~/cod3x-code — if the working directory differs).',
     ...(platform.type === 'termux'
-      ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like "."']
+      ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like ".". Shared storage (~/storage → /sdcard) exists only after termux-setup-storage: if ~/storage is missing, run it ONCE and wait for the user to tap Allow on the Android permission dialog, then re-check — never loop re-running it or claim it is set up before verifying (ls ~/storage).']
       : []),
     `- Preinstalled dev tools — present: [${installed.present.join(', ') || 'none'}] · missing: [${installed.missing.join(', ') || 'none'}]. Tools check and auto-install known requirements on demand${platform.type === 'termux' ? ' (Termux pkg)' : ''}; if a tool reports a missing binary, install it (${platform.type === 'termux' ? 'Termux: pkg install -y <package>' : 'your package manager'}) and retry.`,
     ...(process.env.COD3X_SANDBOX_ROOT
@@ -395,10 +398,12 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       } else if (idx === 6) {
         if (process.env.COD3X_SANDBOX_ROOT) {
           setSandboxEnabled(false);
+          onPersistSandbox?.(false, '');
           setStatusMessage(`Sandbox: off · cwd ${process.cwd()}`);
           sendMessage(`Sandbox disabled — back in ${process.cwd()} (writes no longer confined)`, 'system');
         } else {
           const root = setSandboxEnabled(true);
+          if (root) onPersistSandbox?.(true, root);
           if (root) {
             setStatusMessage(`Sandbox: ${root}`);
             sendMessage(`Sandbox enabled: ${root} — operate here by default; writes outside it are refused, reads of named paths allowed.`, 'system');
@@ -923,11 +928,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             const arg = (args[1] || '').toLowerCase();
             if (arg === 'off') {
               setSandboxEnabled(false);
+              onPersistSandbox?.(false, '');
               setStatusMessage('Sandbox: off');
               sendMessage(`Sandbox disabled — working directory: ${process.cwd()}`, 'system');
             } else {
               const dir = args.length > 1 && arg !== 'on' ? args.slice(1).join(' ') : undefined;
               const root = setSandboxEnabled(true, dir);
+              if (root) onPersistSandbox?.(true, root);
               if (root) {
                 setStatusMessage(`Sandbox: ${root}`);
                 sendMessage(`Sandbox enabled: ${root} — writes outside it are refused; reads of explicitly named paths remain allowed.`, 'system');

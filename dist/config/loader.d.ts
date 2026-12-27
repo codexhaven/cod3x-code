@@ -17,6 +17,7 @@ export declare class ConfigLoader {
     private dataHome;
     private portableRoot;
     private localAiSelection;
+    private localSandbox;
     constructor();
     /**
      * Detect portable mode by checking for data/ directory sibling to executable
@@ -43,6 +44,18 @@ export declare class ConfigLoader {
      * Other keys already in that file are preserved.
      */
     saveAiSelection(provider: string, model: string): Promise<void>;
+    /**
+     * Persisted sandbox from Level-2 config.local.json, if enabled.
+     * Accepts the canonical {enabled, root} written by saveSandbox and
+     * the {enabled, path} shape models have been known to hand-write;
+     * relative roots resolve against Home.
+     */
+    persistedSandbox(): {
+        enabled: true;
+        root: string;
+    } | null;
+    /** Persist sandbox on/off + root to Level-2 local config (best-effort). */
+    saveSandbox(enabled: boolean, root: string): Promise<void>;
     /**
      * Apply platform-specific defaults
      */

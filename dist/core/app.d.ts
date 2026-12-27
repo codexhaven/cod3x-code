@@ -22,6 +22,8 @@ interface Cod3xAppProps {
     platform: PlatformInfo;
     /** Persist the current provider+model selection across restarts (best-effort). */
     onPersistAiSelection?: () => void;
+    /** Persist sandbox on/off + root across restarts (best-effort). */
+    onPersistSandbox?: (enabled: boolean, root: string) => void;
 }
 export declare const Cod3xApp: React.FC<Cod3xAppProps>;
 export default Cod3xApp;

@@ -373,3 +373,20 @@ describe('settings hub entry', () => {
     expect(filterCommands('/sett').map((c) => c.name)).toContain('settings');
   });
 });
+
+describe('persisted sandbox config', () => {
+  it('honours the hand-written {enabled, path} shape, resolving relative to Home', async () => {
+    const os = await import('os');
+    const path = await import('path');
+    const { ConfigLoader } = await import('../src/config/loader');
+    const loader: any = new ConfigLoader();
+    loader.localSandbox = { enabled: true, path: './sandbox' };
+    expect(loader.persistedSandbox()).toEqual({ enabled: true, root: path.join(os.homedir(), 'sandbox') });
+    loader.localSandbox = { enabled: true, root: '/tmp/ws' };
+    expect(loader.persistedSandbox()).toEqual({ enabled: true, root: '/tmp/ws' });
+    loader.localSandbox = { enabled: false, root: '/tmp/ws' };
+    expect(loader.persistedSandbox()).toBeNull();
+    loader.localSandbox = null;
+    expect(loader.persistedSandbox()).toBeNull();
+  });
+});
