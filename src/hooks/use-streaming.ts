@@ -97,7 +97,9 @@ HARD RULES:
           // (Never write raw tokens to stdout: Ink owns the terminal.)
           fullResponse += token;
           const now = Date.now();
-          if (onToken && now - lastForward > 50) {
+          // 150ms cadence (was 50ms): full-tree re-renders on every token
+          // batch made the frame churn/shake on phones.
+          if (onToken && now - lastForward > 150) {
             lastForward = now;
             try { onToken(fullResponse); } catch { /* UI gone */ }
           }

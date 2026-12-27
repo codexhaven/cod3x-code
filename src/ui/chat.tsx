@@ -304,15 +304,17 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   const streamDisplayText = streamingText
     ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
     : '';
-  const streamBubbleLines = streamDisplayText
-    ? wrappedLineCount(streamDisplayText, Math.max(10, termWidth - 8))
-    : 0;
+  // Live zone (spinner/activity/streaming statuses) gets 3 rows ALWAYS
+  // reserved — when they appear only mid-turn, the transcript window
+  // resizes against already-printed lines every token and Ink shakes.
+  // Streaming text itself now flows INTO the transcript window below
+  // (tail-following lines) instead of a competing growing box.
   // Expanded masked-step details occupy real rows in the budget.
   const detailsCap = Math.max(2, Math.floor(Math.max(0, termHeight - (chromeRows ?? 4) - composerRows - 6) / 2));
   const displayDetails = activityExpanded && activityDetails?.length ? activityDetails.slice(-detailsCap) : [];
   const detailsRows = displayDetails.length
     + (activityExpanded && (activityDetails?.length || 0) > displayDetails.length ? 1 : 0);
-  const thinkingRows = (isThinking ? 3 : 0) + (isStreaming && !streamDisplayText ? 3 : 0) + streamBubbleLines + (activityText ? 1 : 0) + detailsRows;
+  const thinkingRows = 3 + detailsRows;
   // Panels (palette/trail) get only the rows actually left after chrome +
   // composer; otherwise opening the palette overflows small terminals
   // and the header scrolls off (shake). paletteItems additionally bounds
@@ -339,6 +341,13 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   messages.forEach((m, idx) => {
     for (const ln of wrapLines(m.content, msgWrapWidth)) allLines.push({ text: ln, role: m.role, msgIdx: idx });
   });
+  // Ephemeral streaming entry at the tail (same window/budget as real
+  // messages — occupies sequential lines, never a competing box).
+  if (streamDisplayText) {
+    for (const ln of wrapLines(streamDisplayText, msgWrapWidth)) {
+      allLines.push({ text: ln, role: 'assistant', msgIdx: messages.length });
+    }
+  }
   const linesBudget = Math.max(1, rawLineBudget - (allLines.length > rawLineBudget ? 1 : 0));
   const maxScrollOffset = Math.max(0, allLines.length - linesBudget);
   const effScrollOffset = Math.min(scrollOffset, maxScrollOffset);
@@ -503,7 +512,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           const visibleCount = windowEnd - windowStart;
           const summaryRow = 1 + (hiddenLinesAbove > 0 ? 1 : 0) + visibleCount
             + (summaryIdx >= 0 ? detailsRows : 0)
-            + (streamDisplayText ? streamBubbleLines : 0) + 1;
+            + 1;
           if (ty === summaryRow) { onToggleActivity(); return; }
         }
         return;
@@ -727,9 +736,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
             ))}
           </React.Fragment>
         ))}
-        {streamDisplayText && (
-          <MessageBubble message={{ role: 'assistant', content: streamDisplayText }} config={config} />
-        )}
         {activityText && (
           <Box paddingX={2}>
             <Text dimColor>{activityText}</Text>
