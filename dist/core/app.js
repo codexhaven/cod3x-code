@@ -657,6 +657,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 let toolsUsed = 0;
                 let scrutinized = false;
                 const turnEvidence = [];
+                const executedSigs = new Map();
                 let lastDecision = '';
                 setActivityExpanded(false);
                 const refreshActivity = () => {
@@ -693,7 +694,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         if (cleaned && toolsUsed > 0 && !scrutinized) {
                             scrutinized = true;
                             const evidence = turnEvidence.slice(-4).join('\n---\n').slice(0, 4000);
-                            const scr = await streamResponse(`SCRUTINY PASS — check your own work before serving it.\n\nORIGINAL REQUEST:\n${enhancedContent.slice(0, 2000)}\n\nTOOL EVIDENCE FROM THIS TURN:\n${evidence || '(none)'}\n\nYOUR DRAFT ANSWER:\n${cleaned.slice(0, 3000)}\n\nCheck the draft SENTENCE BY SENTENCE against the ORIGINAL request: list each sub-ask (one per sentence/clause) and verify the draft answers every one, about the right subject/path, using only this evidence — no invented listings/results, no tool that doesn't exist. Does it fully pass? A draft mostly about YOURSELF (your nature, limits, configuration, or why you cannot/should not do something) instead of the requested subject is a FAIL — treat it as NO and fetch evidence about the actual subject.\n- If YES: output the draft answer unchanged, nothing else.\n- If NO (a part is missing, the subject/path is wrong, or evidence is insufficient): output ONLY one tool call (the usual <cod3x-tool> format) that gets the missing evidence. No prose.`, priorHistory);
+                            const scr = await streamResponse(`SCRUTINY PASS — check your own work before serving it.\n\nORIGINAL REQUEST:\n${enhancedContent.slice(0, 2000)}\n\nTOOL EVIDENCE FROM THIS TURN:\n${evidence || '(none)'}\n\nYOUR DRAFT ANSWER:\n${cleaned.slice(0, 3000)}\n\nCheck the draft SENTENCE BY SENTENCE against the ORIGINAL request: list each sub-ask (one per sentence/clause) and verify the draft answers every one, about the right subject/path, using only this evidence — no invented listings/results, no tool that doesn't exist. Does it fully pass? A draft mostly about YOURSELF (your nature, limits, configuration, or why you cannot/should not do something) instead of the requested subject is a FAIL — treat it as NO and fetch evidence about the actual subject. A draft that ends by asking the user what to inspect/do next — when the original request asked for a deduction, study, or report — is also a FAIL: the answer itself must contain the deduction/report from the evidence.\n- If YES: output the draft answer unchanged, nothing else.\n- If NO (a part is missing, the subject/path is wrong, or evidence is insufficient): output ONLY one tool call (the usual <cod3x-tool> format) that gets the missing evidence. No prose.`, priorHistory);
                             const scrCall = extractFirstToolCall(scr);
                             if (scrCall?.name) {
                                 toolCall = scrCall;
@@ -726,7 +727,6 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const decision = narrationShort.split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
                         if (decision && decision !== lastDecision) {
                             lastDecision = decision;
-                            stepDetails.push(`▸ ${decision.slice(0, 90)}`);
                             refreshActivity();
                             // Main-stage step report: the lead announces what it will
                             // do NEXT in the transcript flow (scroll follows down);
@@ -749,6 +749,17 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         if (toolParams.file && toolParams.file.startsWith('~')) {
                             toolParams.file = toolParams.file.replace('~', platform.homeDir);
                         }
+                        // Duplicate-call guard: identical successful calls in one
+                        // turn (model re-reading the same file 4x) waste every turn.
+                        // Skip re-execution and hand back the earlier result.
+                        const sig = toolName + '\n' + JSON.stringify(toolParams);
+                        const priorOut = executedSigs.get(sig);
+                        if (priorOut !== undefined) {
+                            stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → duplicate (skipped)`);
+                            refreshActivity();
+                            currentPrompt = contBase + '\n<tool_result>Duplicate call skipped: you already ran this EXACT call this turn and got: ' + priorOut.slice(0, 800) + '. Use that evidence — do something NEW (different file/range/tool) or give the final answer. Do not repeat identical calls.</tool_result>\nContinue or give final answer.';
+                            continue;
+                        }
                         setStatusMessage(`Running: ${toolName}...`);
                         addStep('tool_call', `Executing ${toolName}`, { params: toolParams });
                         const result = await executeTool(toolName, toolParams);
@@ -759,6 +770,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
                             .filter(Boolean).join('\n') || 'Done';
                         turnEvidence.push(combined.slice(0, 800));
+                        if (result.success)
+                            executedSigs.set(sig, combined.slice(0, 800));
                         const streak = result.success ? 0 : (failStreak[toolName] = (failStreak[toolName] || 0) + 1);
                         if (result.success)
                             failStreak[toolName] = 0;
@@ -1116,7 +1129,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         ? { ...s, provider: config.ai.provider, model: config.ai.model || '' }
         : s);
     const tabRects = computeTabRects(displayTabs, termWidth);
-    return (_jsxs(Box, { flexDirection: "column", height: "100%", children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
+    return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when
                         // possible (the old fixed "-4" offset assumed a 10-item window
