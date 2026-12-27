@@ -611,6 +611,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 const activity = { commands: 0, edits: 0, reads: 0, other: 0 };
                 const stepDetails = [];
                 let failedTools = 0;
+                const failStreak = {};
                 setActivityExpanded(false);
                 const refreshActivity = () => {
                     const s = formatActivity(activity);
@@ -672,9 +673,14 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const errText = result.error ? String(result.error) : '';
                         const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
                             .filter(Boolean).join('\n') || 'Done';
+                        const streak = result.success ? 0 : (failStreak[toolName] = (failStreak[toolName] || 0) + 1);
+                        if (result.success)
+                            failStreak[toolName] = 0;
                         const continuation = result.success
                             ? 'Continue or give final answer.'
-                            : 'The tool FAILED. Diagnose the STDERR above, fix the parameters (check the ENVIRONMENT paths/cwd), and RETRY the tool call. Do not give a final answer yet.';
+                            : streak >= 2
+                                ? `STOP retrying ${toolName} the same way — it has now failed ${streak} times in a row; repeating it will not work. Switch strategy entirely: diagnose the root cause from STDERR above, then take a DIFFERENT route (different directory/tool/method — e.g. unwritable dir -> TMPDIR/workspace, missing binary -> alternate tool or python fallback, missing path -> locate procedure, permission/tool limits -> another approach). If no route works, report blocked: what you tried and the exact error.`
+                                : 'The tool FAILED. Diagnose the STDERR above, fix the ROOT CAUSE (paths/cwd/TMPDIR from ENVIRONMENT, missing binary, wrong tool), and retry DIFFERENTLY — never resend the identical failing call. Do not give a final answer yet.';
                         currentPrompt = contBase + '\n<tool_result>' + combined.substring(0, 2000) + '</tool_result>\n' + continuation;
                         // Mask successes into the activity counter; keep failures
                         // visible individually (they need attention/retry).
@@ -703,7 +709,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const isJsonErr = /JSON|Unexpected|Unterminated|invalid/i.test(errMsg);
                         currentPrompt = contBase + '\n<tool_error>' + errMsg + '</tool_error>\n' + (isJsonErr
                             ? 'Your previous tool call was truncated or had invalid JSON — it never ran. Resend ONE complete, SHORT tool call: properly closed <cod3x-tool>...</cod3x-tool> and <cod3x-params>{...}</cod3x-params> with valid JSON. If the command is long, split it into several shorter calls instead of one long string.'
-                            : 'Try again with correct parameters.');
+                            : 'Try again with correct parameters — but change the approach/cause, do not resend the identical failing call.');
                         addStep('error', `Tool execution error`, { error: e.message });
                     }
                 }

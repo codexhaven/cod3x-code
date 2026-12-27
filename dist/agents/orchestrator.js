@@ -265,6 +265,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
                     }
                     throw lastErr;
                 };
+                let failStreak = 0;
                 for (let turn = 0; turn < MAX_TURNS; turn++) {
                     const response = await chatWithRetry();
                     const toolCall = extractFirstToolCall(response);
@@ -289,13 +290,16 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
                     toolCallCount++;
                     messages.push({ role: 'assistant', content: toolCall.raw });
                     const failed = toolResultText.startsWith('FAILED') || toolResultText.startsWith('ERROR');
+                    failStreak = failed ? failStreak + 1 : 0;
                     const notFound = /ENOENT|no such file|not found|cannot stat|Failed to read/i.test(toolResultText);
                     messages.push({
                         role: 'user',
                         content: `<tool_result>${toolResultText}</tool_result>\n${failed
                             ? notFound
                                 ? 'That path does not exist. LOCATE it before concluding anything: list the working directory (.) and Home, then run a bounded find by name under Home and /sdcard (e.g. find ~ /sdcard -maxdepth 3 -iname \'*name*\' 2>/dev/null; watch case/hyphen variants), then retry with the real path. Do not report it missing until you have searched those places.'
-                                : 'Diagnose the error, fix the parameters, and retry the tool if the task is not done.'
+                                : failStreak >= 2
+                                    ? `STOP retrying the same approach — ${failStreak} failures in a row. Switch strategy entirely: diagnose the root cause above, then take a DIFFERENT route (different directory/tool/method — unwritable dir -> TMPDIR/workspace, missing binary -> fallback tool, missing path -> locate procedure). If no route works, report blocked with what you tried and the exact error.`
+                                    : 'Diagnose the error, fix the ROOT CAUSE (paths/cwd/TMPDIR), and retry DIFFERENTLY — never resend the identical failing call. If this route is blocked, switch to another tool/method instead of repeating it.'
                             : 'Continue the task. If this result does not yet contain or prove what you are looking for (e.g. a listing without the named target), that is not evidence it is missing — keep searching: list Home, then bounded find by name under Home and /sdcard, before concluding. Give the final answer only when the task is actually done.'}`,
                     });
                 }

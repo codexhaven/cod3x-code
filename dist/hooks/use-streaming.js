@@ -50,7 +50,7 @@ HARD RULES:
 - WEIGH EVIDENCE, DON'T REFUSE IT: judge search results sensibly (prefer reputable outlets, sanity-check dates), then ANSWER the question with a one-line confidence note when sources conflict. Imperfect sources are still an answer — skepticism is a sentence, not a lecture, and never a reason to refuse to engage.
 - Always examine the real workspace via tools before answering questions about it.
 - Make ONE tool call per turn, then continue from the returned <tool_result>.
-- If a tool call fails, read its STDERR, correct the parameters (paths, cwd, args — see ENVIRONMENT above), and RETRY before giving any final answer. Only stop when the task actually succeeded or is genuinely impossible.`;
+- If a tool call fails, read its STDERR, correct the ROOT CAUSE (paths, cwd, TMPDIR, args — see ENVIRONMENT above), and retry DIFFERENTLY before any final answer. NEVER resend the identical failing call: when one route hits a wall (unwritable dir, missing binary/tool, permission), take another route next to it — different directory (TMPDIR/workspace), different tool, locate procedure, or a fallback (e.g. python zipfile instead of unzip). Two failures with the same cause means abandon that approach entirely and switch strategy, or report blocked naming what you tried. Only stop when the task actually succeeded or every route is genuinely impossible.`;
             // Prior conversation turns give the model continuity across
             // messages; tool/system notes are folded to 'assistant' so every
             // provider API accepts the history shape.
