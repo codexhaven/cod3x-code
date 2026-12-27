@@ -166,6 +166,7 @@ The launcher scripts automatically set these environment variables:
 | `NPM_CONFIG_PREFIX` | npm prefix (`./engine`) |
 | `COD3X_PORTABLE_ROOT` | Marks portable mode, points to root directory |
 | `COD3X_LIMITLESS` | When `1`, auto-approves tool executions |
+| `COD3X_SANDBOX` | `1` or a directory path — run inside a confined workspace (also toggleable via `/settings sandbox`, persisted) |
 | `COD3X_PORTABLE_TOKEN` | Optional API token for web dashboard auth |
 
 ## Technical Details

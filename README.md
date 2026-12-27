@@ -10,13 +10,13 @@
 
 ## Overview
 
-Cod3x Code is a comprehensive, production-ready open-source alternative to proprietary AI coding assistants. Built by **CodexHaven**, it features a React Ink terminal UI, **70+ tools** across **14 categories**, **14 specialized agents**, multi-agent swarm orchestration, Model Context Protocol (MCP) support, web browsing, debug trail tracking, and three-level configuration management — all designed to work seamlessly across **Termux (default), Linux, Windows, and macOS**.
+Cod3x Code is a comprehensive, production-ready open-source alternative to proprietary AI coding assistants. Built by **CodexHaven**, it features a React Ink terminal UI, **66 tools** across **13 categories** (+2 agent-dispatch tools), **14 specialized agents**, multi-agent swarm orchestration, Model Context Protocol (MCP) support, web browsing, debug trail tracking, and three-level configuration management — all designed to work seamlessly across **Termux (default), Linux, Windows, and macOS**.
 
 ### Key Features
 
 | Feature | Cod3x Code v4.0 | Claude Code |
 |---------|----------------|-------------|
-| Tools | **70+ across 14 categories** | 40+ |
+| Tools | **66 across 13 categories** | 40+ |
 | Terminal UI | React Ink | React Ink |
 | Agents | **14 specialized** | Subagent support |
 | Swarm Mode | **Multi-agent orchestration** | Limited |
@@ -125,9 +125,9 @@ cod3x doctor
 │                    Cod3x Code v4.0                          │
 ├─────────────────────────────────────────────────────────────┤
 │  Entry: src/main.tsx (Commander CLI + Ink React TUI)        │
-│  Web: server.mjs (HTTP server + Web UI on localhost:9000)   │
+│  API: server.mjs (headless HTTP API on localhost:9000)    │
 ├─────────────┬───────────────┬───────────────────────────────┤
-│   Core      │   Agents      │   Tools (70+ across 14 cats)  │
+│   Core      │   Agents      │   Tools (66 across 13 cats)   │
 │   ────      │   ──────      │   ─────────────────────────   │
 │   app.tsx   │ orchestrator  │ 📁 filesystem (13)            │
 │   tool-     │   (14 agents) │ ⚡ execution (3)              │
@@ -167,28 +167,23 @@ cod3x doctor
 | Error Analyst | `error-analyst` | Analyze errors and provide detailed diagnostics |
 | Trail Runner | `trail-runner` | Execute and trace code with detailed logging |
 
-## Web Server
+## API Server
 
-Cod3x includes a built-in web server for browser-based access:
+Cod3x includes a headless API server (terminal/API clients only — no web UI):
 
 ```bash
-# Start the web server (default port 9000)
-node server.mjs
+# Start the API server (default port 9000)
+cod3x serve
 
-# Custom port
-node server.mjs 8080
-
-# Environment variable
-COD3X_PORT=8080 node server.mjs
+# Custom port / bind
+cod3x serve --port 8080 --host 127.0.0.1
 ```
 
-The web UI provides:
-- Interactive chat interface
-- Toggle switches for all 70+ tools and 14 agents
-- Tool execution panel with parameter inputs
-- Swarm mode with visual task decomposition
-- Settings configuration
-- Real-time status monitoring
+Endpoints: `GET /api/health`, `GET /api/status`, `GET /api/tools`,
+`GET /api/agents`, `POST /api/chat`, `POST /api/tool/:name`,
+`GET /api/config`, `GET /api/sessions`. Chat goes through the same
+central dispatch as the TUI: the model picks tools (including
+`run_agent`/`run_swarm`) itself — there are no separate modes.
 
 ## Tool Categories
 
@@ -210,14 +205,11 @@ The web UI provides:
 ### Network (3 tools)
 `fetch_url`, `download_file`, `web_search`
 
-### Browser (5 tools)
-`browse_page`, `scrape_content`, `screenshot_page`, `click_element`, `fill_form`
+### Browser (6 tools)
+`browse_page`, `scrape_content`, `screenshot_page`, `click_element`, `fill_form`, `obscura_fetch` (Obscura headless browser engine)
 
-### Debug (5 tools)
-`trail_start`, `trail_stop`, `set_breakpoint`, `inspect_variable`, `stack_trace`
-
-### AI (3 tools)
-`think`, `complex_prompt`, `multi_step`
+### AI (5 tools)
+`think`, `complex_prompt`, `multi_step`, `run_agent` (delegate to one of the 14 specialist agents), `run_swarm` (decompose a complex objective across agents, synthesized)
 
 ### Project (3 tools)
 `project_info`, `project_dependencies`, `project_scripts`
@@ -264,7 +256,7 @@ Environment variables override all levels:
 ## Agents & Swarm (central dispatch)
 
 There are no separate chat/swarm/agent modes or commands. The model sits in
-the center with every tool around it — the 80+ regular tools, the 14
+the center with every tool around it — the 66 regular tools, the 14
 specialist agents, and the multi-agent swarm — and picks based on demand:
 
 - `run_agent` — delegate one focused subtask to a specialist agent
@@ -274,12 +266,37 @@ specialist agents, and the multi-agent swarm — and picks based on demand:
 
 Just ask in chat; delegation is the model's choice, not a mode you manage.
 
+## Sessions, Settings & Touch
+
+- **Session tabs (max 3)** replace the old Chat/Swarm/Trail/MCP tabs. Each
+  session is fully independent — its own conversation **and** provider/model.
+  Tabs are named after their first prompt. Switch with Alt+1..3, by tapping
+  the tab (Termux forwards touches as mouse events), or open a new tab with
+  `/new` (max 3); `/clear` clears only the current tab.
+- **`/settings`** (alias `/setting`) is the single settings hub: summary +
+  panel with live values for model, provider, theme, temperature (Enter
+  cycles presets), browser and trail toggles, sandbox on/off, diagnostics,
+  and status — or direct forms like `/settings sandbox <dir>`,
+  `/settings browser on`.
+- **Sandbox** can run per-launch (`--sandbox [dir]` / `COD3X_SANDBOX=1`) or
+  persistently via the Settings toggle (saved to `~/.cod3x/config.local.json`
+  as `{enabled, root}`; the hand-written `{enabled, path}` shape is also
+  honoured). Writes outside the root are refused; named reads are allowed.
+- **Workbench layout**: tool calls, streaming, and masked step counters run
+  in a fixed borrowed-space area below the transcript; the formatted final
+  answer lands in the transcript. Tap the `+ N commands` line (or Ctrl+O) to
+  expand masked steps; tap in the prompt to place the cursor.
+- **Turn limits are progress-based**: no fixed turn cap while tools keep
+  succeeding (100-turn safety ceiling; stops after 5 stagnant turns), with
+  anti-repeat escalation — a failing route is abandoned for a different
+  tool/method instead of being retried blindly.
+
 ## Agent Chaining
 
 Chain agents together where the output of one feeds into the next:
 
 ```javascript
-// In the web UI or programmatic API
+// Programmatically via the orchestrator
 await orchestrator.executeChain([
   { task: { id: '1', description: 'Analyze the codebase' }, agentId: 'code-review', usePreviousOutput: false },
   { task: { id: '2', description: 'Fix issues found' }, agentId: 'debugger', usePreviousOutput: true },
@@ -313,7 +330,6 @@ When running `node server.mjs`, the following API endpoints are available:
 | GET | `/api/tools` | List all tools |
 | GET | `/api/agents` | List all agents |
 | POST | `/api/chat` | Send a chat message |
-| POST | `/api/swarm` | Execute swarm task |
 | POST | `/api/tool/:name` | Execute a specific tool |
 | GET | `/api/config` | Get current configuration |
 
@@ -364,7 +380,7 @@ cod3x-code/
 │   ├── swarm/
 │   │   ├── engine.ts         # Swarm execution engine
 │   │   └── decomposer.ts     # Task decomposition
-│   ├── tools/                # 70+ tools in 14 categories
+│   ├── tools/                # 66 tools in 13 categories
 │   ├── ui/                   # React Ink components
 │   ├── hooks/                # React hooks
 │   ├── memory/
