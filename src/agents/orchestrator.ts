@@ -279,7 +279,10 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
           { role: 'system', content: systemPrompt },
           { role: 'user', content: prompt },
         ];
-        const MAX_TURNS = 6;
+        // Progress-based stopping like chat: generous ceiling, but bail
+        // after 5 consecutive failed tool turns (failStreak) instead of
+        // burning every turn against the same wall.
+        const MAX_TURNS = 40;
         let finalText = '';
         let toolCallCount = 0;
         // One retry per turn: parallel agents burst free endpoints, which
@@ -297,6 +300,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
         };
         let failStreak = 0;
         for (let turn = 0; turn < MAX_TURNS; turn++) {
+          if (turn > 0 && failStreak >= 5) break;
           const response = await chatWithRetry();
           const toolCall = extractFirstToolCall(response);
           if (!toolCall || !toolCall.name) {
@@ -334,7 +338,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
         }
         if (!finalText) {
           finalText = toolCallCount > 0
-            ? `Completed ${toolCallCount} tool step(s) but produced no final narrative within ${MAX_TURNS} turns.`
+            ? `Completed ${toolCallCount} tool step(s) but produced no final narrative (stopped: no progress or turn ceiling).`
             : '';
         }
         const enhancedOutput = (finalText || '')

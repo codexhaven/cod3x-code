@@ -625,7 +625,15 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           let currentPrompt = enhancedContent;
           let finalResponse = '';
           let lastToolError = '';
-          const MAX_TURNS = 10;
+          // Progress-based stopping (was a hard 10-turn cap that killed
+          // heavy work mid-flight): keep going while tools succeed;
+          // stop only after MAX_STAGNANT_TURNS consecutive turns with
+          // no successful tool call, or the hard safety ceiling.
+          const MAX_HARD_TURNS = 100;
+          const MAX_STAGNANT_TURNS = 5;
+          let stagnantTurns = 0;
+          let stoppedStagnant = false;
+          let turnsUsed = 0;
           // Masked cooking activity (OpenCode-style): successes collapse
           // into a live "+ N commands, M edits" counter; failures stay
           // visible individually below.
@@ -643,8 +651,10 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           };
           setActivityText('');
 
-          for (let turn = 0; turn < MAX_TURNS; turn++) {
-            setStatusMessage(`Turn ${turn + 1}/${MAX_TURNS}...`);
+          for (let turn = 0; turn < MAX_HARD_TURNS; turn++) {
+            turnsUsed = turn + 1;
+            if (turn > 0 && stagnantTurns >= MAX_STAGNANT_TURNS) { stoppedStagnant = true; break; }
+            setStatusMessage(`Turn ${turn + 1}...`);
 
             let response = await streamResponse(currentPrompt, priorHistory, (text) => {
               setStreamingText(stripToolMarkup(text));
@@ -741,11 +751,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               // visible individually (they need attention/retry).
               const toolOut = combined.replace(/\s+/g, ' ').trim();
               if (result.success) {
+                stagnantTurns = 0;
                 activity[toolCategory(toolName)]++;
                 stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → OK`);
                 refreshActivity();
               } else {
                 failedTools++;
+                stagnantTurns++;
                 lastToolError = toolOut.slice(0, 200);
                 stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → ERROR`);
                 refreshActivity();
@@ -755,6 +767,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
             } catch (e) {
               failedTools++;
+              stagnantTurns++;
               const errMsg = (e as Error).message || '';
               lastToolError = errMsg.slice(0, 200);
               stepDetails.push(`${toolNameForMsg} → ERROR`);
@@ -771,7 +784,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           if (finalResponse === '__EMPTY_RESPONSE__') {
             finalResponse = 'The model returned an empty response. Check /models and /provider — the model name may be invalid for this provider, or the provider rejected the request (see /doctor).';
           } else if (!finalResponse) {
-            finalResponse = `Stopped after ${MAX_TURNS} turns without finishing${lastToolError ? ` — last tool error: ${lastToolError}` : ''}. Say "continue" to keep going, or tell me a different approach (e.g. a different directory).`;
+            finalResponse = stoppedStagnant
+              ? `Stopped after ${turnsUsed} turns with no progress${lastToolError ? ` — last tool error: ${lastToolError}` : ''}. Say "continue" with a hint, or redirect me to a different approach.`
+              : `Stopped after ${MAX_HARD_TURNS} turns without finishing${lastToolError ? ` — last tool error: ${lastToolError}` : ''}. Say "continue" to keep going, or tell me a different approach (e.g. a different directory).`;
           }
           
           const activitySummary = formatActivity(activity);
