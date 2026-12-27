@@ -13,6 +13,8 @@
 
 Cod3x Code is an **experimental** open-source coding assistant for the terminal, built primarily with AI assistance (Claude + Codex under human direction). It is **not production-ready** — expect rough edges, and please file issues when you find them. What it explores: a React Ink terminal UI with **66 tools** across **13 categories** (+2 agent-dispatch tools), **14 specialized agents** and multi-agent swarm orchestration the model invokes itself, Model Context Protocol (MCP) support, built-in web browsing/scraping (including an Obscura engine backend), debug trail tracking, per-session provider/model selection (up to 3 independent session tabs), and three-level configuration management — for **Termux (default), Linux, Windows, and macOS**.
 
+![Cod3x terminal demo](demo.gif)
+
 ### Key Features
 
 | Feature | Cod3x Code v4.0 | Claude Code |
