@@ -190,6 +190,35 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const isThinkingRef = useRef(false);
   isThinkingRef.current = isThinking;
 
+  // Unified action queue: while a turn is running, new prompts AND slash
+  // commands WAIT here instead of interrupting the live process (the
+  // /sessions-mid-stream disruption in user screenshots). When the turn
+  // finishes, the lead agent accepts queued actions in order — prompts
+  // then run with full session history, so they're naturally related to
+  // the previous prompt/flow instead of starting cold in parallel.
+  type QueuedAction = { type: 'prompt'; content: string } | { type: 'slash'; command: string; args: string[] };
+  const actionQueueRef = useRef<QueuedAction[]>([]);
+  const drainingRef = useRef(false);
+  const handleSendMessageRef = useRef<(content: string) => Promise<void>>(async () => {});
+  const handleSlashCommandRef = useRef<(command: string, args: string[]) => Promise<void>>(async () => {});
+  const drainActions = async () => {
+    if (drainingRef.current) return;
+    drainingRef.current = true;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      while (actionQueueRef.current.length) {
+        if (isThinkingRef.current) { await sleep(120); continue; }
+        const next = actionQueueRef.current.shift()!;
+        if (next.type === 'prompt') await handleSendMessageRef.current(next.content);
+        else await handleSlashCommandRef.current(next.command, next.args);
+        await sleep(60);
+      }
+    } finally {
+      drainingRef.current = false;
+    }
+  };
+  useEffect(() => { if (!isThinking) void drainActions(); }, [isThinking]);
+
   // Live sandbox toggle (Settings panel / /settings sandbox): mirrors
   // main.tsx applySandbox — mkdir + chdir into the root and set
   // COD3X_SANDBOX_ROOT so the registry enforces confinement immediately.
@@ -570,6 +599,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
         }
       }
+      if (isThinkingRef.current) {
+        actionQueueRef.current.push({ type: 'prompt', content });
+        setStatusMessage(`Queued — runs after the current turn (${actionQueueRef.current.length} waiting)`);
+        return;
+      }
       setIsThinking(true);
       setStatusMessage('Thinking...');
       addStep('llm_request', 'Processing user message', { input: content });
@@ -815,6 +849,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 
   const handleSlashCommand = useCallback(
     async (command: string, args: string[]) => {
+      if (isThinkingRef.current && command !== 'exit' && command !== 'quit') {
+        actionQueueRef.current.push({ type: 'slash', command, args });
+        setStatusMessage(`Queued /${command} — runs when the current turn finishes`);
+        return;
+      }
       switch (command) {
         case 'exit':
         case 'quit':
@@ -1103,6 +1142,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     },
     [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker]
   );
+
+  handleSendMessageRef.current = handleSendMessage;
+  handleSlashCommandRef.current = handleSlashCommand;
 
   const displayTabs = sessions.map((s, i) => i === activeSessionIdx
     ? { ...s, provider: config.ai.provider as string, model: config.ai.model || '' }

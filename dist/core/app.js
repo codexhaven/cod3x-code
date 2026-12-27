@@ -137,6 +137,35 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     messagesRef.current = messages;
     const isThinkingRef = useRef(false);
     isThinkingRef.current = isThinking;
+    const actionQueueRef = useRef([]);
+    const drainingRef = useRef(false);
+    const handleSendMessageRef = useRef(async () => { });
+    const handleSlashCommandRef = useRef(async () => { });
+    const drainActions = async () => {
+        if (drainingRef.current)
+            return;
+        drainingRef.current = true;
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        try {
+            while (actionQueueRef.current.length) {
+                if (isThinkingRef.current) {
+                    await sleep(120);
+                    continue;
+                }
+                const next = actionQueueRef.current.shift();
+                if (next.type === 'prompt')
+                    await handleSendMessageRef.current(next.content);
+                else
+                    await handleSlashCommandRef.current(next.command, next.args);
+                await sleep(60);
+            }
+        }
+        finally {
+            drainingRef.current = false;
+        }
+    };
+    useEffect(() => { if (!isThinking)
+        void drainActions(); }, [isThinking]);
     // Live sandbox toggle (Settings panel / /settings sandbox): mirrors
     // main.tsx applySandbox — mkdir + chdir into the root and set
     // COD3X_SANDBOX_ROOT so the registry enforces confinement immediately.
@@ -558,6 +587,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
             }
         }
+        if (isThinkingRef.current) {
+            actionQueueRef.current.push({ type: 'prompt', content });
+            setStatusMessage(`Queued — runs after the current turn (${actionQueueRef.current.length} waiting)`);
+            return;
+        }
         setIsThinking(true);
         setStatusMessage('Thinking...');
         addStep('llm_request', 'Processing user message', { input: content });
@@ -784,6 +818,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         }
     }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection, messages, mode]);
     const handleSlashCommand = useCallback(async (command, args) => {
+        if (isThinkingRef.current && command !== 'exit' && command !== 'quit') {
+            actionQueueRef.current.push({ type: 'slash', command, args });
+            setStatusMessage(`Queued /${command} — runs when the current turn finishes`);
+            return;
+        }
         switch (command) {
             case 'exit':
             case 'quit':
@@ -1054,6 +1093,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
         }
     }, [exit, clearMessages, compact, toolRegistry, agentOrchestrator, config, platform, sendMessage, mode, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker]);
+    handleSendMessageRef.current = handleSendMessage;
+    handleSlashCommandRef.current = handleSlashCommand;
     const displayTabs = sessions.map((s, i) => i === activeSessionIdx
         ? { ...s, provider: config.ai.provider, model: config.ai.model || '' }
         : s);

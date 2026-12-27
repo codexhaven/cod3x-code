@@ -5,6 +5,7 @@
  */
 import fs from 'fs/promises';
 import path from 'path';
+import { tmpdir } from 'os';
 export const definition = {
     name: 'write_file',
     description: 'Create or overwrite files with content. Supports backups and directory creation.',
@@ -26,7 +27,8 @@ export const definition = {
         try {
             const absolutePath = path.resolve(context.cwd, filePath);
             // Security check
-            if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
+            const TMP = process.env.TMPDIR || tmpdir();
+            if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !absolutePath.startsWith(TMP) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
                 return { success: false, output: '', error: `Security: Path ${filePath} is outside allowed directories` };
             }
             // Check if exists

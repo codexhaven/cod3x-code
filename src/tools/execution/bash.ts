@@ -89,6 +89,7 @@ export const definition: ToolDefinition = {
       // the real TMPDIR.
       const tmp = process.env.TMPDIR || tmpdir();
       command = command.replace(/(^|[;&|]+\s*)cd\s+\/tmp(?=$|[\s;&|])/g, `$1cd ${tmp}`);
+      command = command.replace(/(^|[\s;&|])\/tmp\//g, `$1${tmp}/`);
       // Ensure Termux PATH is set
       const termuxPrefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
       const termuxPath = `${termuxPrefix}/bin:${termuxPrefix}/local/bin`;

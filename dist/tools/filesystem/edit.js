@@ -5,6 +5,7 @@
  */
 import fs from 'fs/promises';
 import path from 'path';
+import { tmpdir } from 'os';
 export const definition = {
     name: 'edit_file',
     description: 'Edit files with pattern replacement, regex, line insertion, or line deletion. Creates automatic backups.',
@@ -27,7 +28,8 @@ export const definition = {
         const deleteLines = params.deleteLines;
         try {
             const absolutePath = path.resolve(context.cwd, filePath);
-            if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
+            const TMP = process.env.TMPDIR || tmpdir();
+            if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !absolutePath.startsWith(TMP) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
                 return { success: false, output: '', error: `Security: Path outside allowed directories` };
             }
             const content = await fs.readFile(absolutePath, 'utf-8');

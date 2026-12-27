@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { tmpdir } from 'os';
 import { ToolDefinition } from '@codex-types/index';
 
 export const definition: ToolDefinition = {
@@ -22,7 +23,8 @@ export const definition: ToolDefinition = {
     try {
       const absolutePath = path.resolve(context.cwd, filePath);
 
-      if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !context.config.permissions.allowedPaths.some((p: string) => absolutePath.startsWith(path.resolve(p)))) {
+      const TMP = process.env.TMPDIR || tmpdir();
+      if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !absolutePath.startsWith(TMP) && !context.config.permissions.allowedPaths.some((p: string) => absolutePath.startsWith(path.resolve(p)))) {
         return { success: false, output: '', error: `Security: Path ${filePath} is outside allowed directories` };
       }
 
