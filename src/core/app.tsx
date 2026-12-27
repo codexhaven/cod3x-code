@@ -88,7 +88,7 @@ function stripToolMarkup(text: string): string {
  * truncated JSON dump sliced mid-string.
  */
 function summarizeToolCall(name: string, params: any): string {
-  const raw = params?.command || params?.path || params?.file || params?.url || params?.pattern || params?.query || '';
+  const raw = params?.command || params?.path || params?.file || params?.url || params?.pattern || params?.query || params?.agent || params?.objective || params?.task || '';
   const s = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!s) return name;
   return `${name}: ${s.length > 90 ? s.slice(0, 90) + '…' : s}`;
@@ -682,6 +682,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           const refreshActivity = () => {
             const s = formatActivity(activity);
             setActivityText(s ? s + (failedTools ? ` · ${failedTools} failed` : '') : '');
+            // Publish progress feed live so the workbench reports every
+            // step/decision as it happens, not only at turn end.
+            setActivityDetails([...stepDetails]);
           };
           setActivityText('');
 
@@ -742,6 +745,10 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             // posted to the chat — the human eye should only see tool
             // activity (counter/failures) and the final answer. The
             // narration still goes back to the model via contBase.
+            if (narrationShort) {
+              const decision = narrationShort.split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
+              if (decision) { stepDetails.push(`▸ ${decision.slice(0, 90)}`); refreshActivity(); }
+            }
             const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolCall.raw}`;
 
             let toolNameForMsg = toolCall.name;
@@ -787,7 +794,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               if (result.success) {
                 stagnantTurns = 0;
                 activity[toolCategory(toolName)]++;
-                stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → OK`);
+                const digest = (outText || '').split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
+                stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → OK${digest ? ` · ${digest.slice(0, 60)}` : ''}`);
                 refreshActivity();
               } else {
                 failedTools++;

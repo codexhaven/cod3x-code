@@ -331,7 +331,6 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // (tail-following lines) instead of a competing growing box.
     // Expanded masked-step details live INSIDE the workbench (tail-capped
     // to its rows) — expanding them never resizes the transcript either.
-    const displayDetails = activityExpanded && activityDetails?.length ? activityDetails.slice(-(WORKBENCH_ROWS - 1)) : [];
     const thinkingRows = WORKBENCH_ROWS;
     // Panels (palette/trail) get only the rows actually left after chrome +
     // composer; otherwise opening the palette overflows small terminals
@@ -531,7 +530,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                     }
                     return;
                 }
-                if ((activityText || displayDetails.length) && onToggleActivity) {
+                if ((activityText || (activityDetails && activityDetails.length)) && onToggleActivity) {
                     // Counter line is the workbench's bottom row (fixed position).
                     if (ty === composerFirstRow - 1) {
                         onToggleActivity();
@@ -784,14 +783,17 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // step details / spinner / activity counter — tail-capped to the
     // fixed workbench height so the frame never changes height.
     const workbenchNodes = [];
+    // Progress report feed: every lead-agent decision (▸) and tool/agent
+    // result line from this turn, latest last — collapsed shows the last
+    // 2, expanded (tap/Ctrl+O) shows 4. This is how the user follows
+    // every step the agent took, OpenCode-style.
+    const progressShown = activityExpanded ? 4 : 2;
+    (activityDetails || []).slice(-progressShown).forEach((d, i) => {
+        workbenchNodes.push(_jsx(Text, { dimColor: true, children: fitText(d, Math.max(8, termWidth - 6)) }, `w${i}`));
+    });
     if (streamDisplayText) {
-        wrapLines(streamDisplayText, msgWrapWidth).slice(-(WORKBENCH_ROWS - 1)).forEach((ln, i) => {
-            workbenchNodes.push(_jsx(Text, { dimColor: true, children: ln }, `w${i}`));
-        });
-    }
-    else {
-        displayDetails.forEach((d, i) => {
-            workbenchNodes.push(_jsx(Text, { dimColor: true, children: fitText(d, Math.max(8, termWidth - 6)) }, `w${i}`));
+        wrapLines(streamDisplayText, msgWrapWidth).slice(-2).forEach((ln, i) => {
+            workbenchNodes.push(_jsx(Text, { children: ln }, `ws${i}`));
         });
     }
     if (isThinking && !streamDisplayText) {
