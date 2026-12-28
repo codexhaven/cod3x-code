@@ -730,6 +730,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           let toolsUsed = 0;
           let scrutinized = false;
           const turnEvidence: string[] = [];
+          const objectiveAnchor = `ORIGINAL OBJECTIVE (locked for this turn — every step below serves this; tool results are evidence for it, never a new topic):\n${enhancedContent.slice(0, 2500)}`;
+          const buildContinuation = (base: string, resultBlock: string, instruction: string) =>
+            `${objectiveAnchor}\n\n${base}\n${resultBlock}\n${instruction}`;
+          const looksLikeDeflection = (text: string) => {
+            const t = text.trim();
+            if (!t) return false;
+            const asksNext = /(?:what (?:would you|do you|should i)|which (?:one|direction|file|area)|just tell me|point me at|let me know what|how would you like|would you like me to|shall i|do you want me to)/i.test(t);
+            const claimsNoTask = /don'?t see (?:a )?(?:specific )?(?:task|question|request)|nothing (?:asking|in your message|for me to)/i.test(t);
+            return asksNext || claimsNoTask;
+          };
           const executedSigs = new Map<string, string>();
           let lastDecision = ''; 
           setActivityExpanded(false);
@@ -767,11 +777,19 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               // if evidence is missing it fetches ONE more tool result.
               if (cleaned && toolsUsed > 0 && !scrutinized) {
                 scrutinized = true;
-                const evidence = turnEvidence.slice(-4).join('\n---\n').slice(0, 4000);
+                const evidence = turnEvidence.map((e, i) => `[${i+1}] ${e}`).join('\n---\n').slice(0, 8000);
                 const scr = await streamResponse(
                   `SCRUTINY PASS — check your own work before serving it.\n\nORIGINAL REQUEST:\n${enhancedContent.slice(0, 2000)}\n\nTOOL EVIDENCE FROM THIS TURN:\n${evidence || '(none)'}\n\nYOUR DRAFT ANSWER:\n${cleaned.slice(0, 3000)}\n\nCheck the draft SENTENCE BY SENTENCE against the ORIGINAL request: list each sub-ask (one per sentence/clause) and verify the draft answers every one, about the right subject/path, using only this evidence — no invented listings/results, no tool that doesn't exist. Does it fully pass? A draft mostly about YOURSELF (your nature, limits, configuration, or why you cannot/should not do something) instead of the requested subject is a FAIL — treat it as NO and fetch evidence about the actual subject. A draft that ends by asking the user what to inspect/do next — when the original request asked for a deduction, study, or report — is also a FAIL: the answer itself must contain the deduction/report from the evidence.\n- If YES: output the draft answer unchanged, nothing else.\n- If NO (a part is missing, the subject/path is wrong, or evidence is insufficient): output ONLY one tool call (the usual <cod3x-tool> format) that gets the missing evidence. No prose.`,
                   priorHistory,
                 );
+                // Deterministic backstop: a deflected draft can never be
+                // served. (A scrutiny reply that is a tool call is fine —
+                // deflection is judged on answer text, not narration.)
+                const scrHasCall = !!extractFirstToolCall(scr)?.name;
+                if (looksLikeDeflection(cleaned) || (!scrHasCall && looksLikeDeflection(scr))) {
+                  finalResponse = `I drifted from the task there — resuming it now. (${turnsUsed} turns used, ${turnEvidence.length} tool result(s) gathered.) Say "continue" and I will finish "${content.slice(0, 80)}" from that evidence instead of asking again.`;
+                  break;
+                }
                 const scrCall = extractFirstToolCall(scr);
                 if (scrCall?.name) {
                   toolCall = scrCall;
@@ -841,7 +859,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               if (priorOut !== undefined) {
                 stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → duplicate (skipped)`);
                 refreshActivity();
-                currentPrompt = contBase + '\n<tool_result>Duplicate call skipped: you already ran this EXACT call this turn and got: ' + priorOut.slice(0, 800) + '. Use that evidence — do something NEW (different file/range/tool) or give the final answer. Do not repeat identical calls.</tool_result>\nContinue or give final answer.';
+                currentPrompt = buildContinuation(contBase, '<tool_result>Duplicate call skipped: you already ran this EXACT call this turn and got: ' + priorOut.slice(0, 800) + '. Use that evidence — do something NEW (different file/range/tool) or give the final answer. Do not repeat identical calls.</tool_result>', 'Continue or give final answer.');
                 continue;
               }
 
@@ -856,7 +874,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               const errText = result.error ? String(result.error) : '';
               const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
                 .filter(Boolean).join('\n') || 'Done';
-              turnEvidence.push(combined.slice(0, 800));
+              turnEvidence.push(`${toolName}: ${combined.slice(0, 1200)}`);
               if (result.success) executedSigs.set(sig, combined.slice(0, 800));
               const streak = result.success ? 0 : (failStreak[toolName] = (failStreak[toolName] || 0) + 1);
               if (result.success) failStreak[toolName] = 0;
@@ -865,7 +883,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
                 : streak >= 2
                   ? `STOP retrying ${toolName} the same way — it has now failed ${streak} times in a row; repeating it will not work. Switch strategy entirely: diagnose the root cause from STDERR above, then take a DIFFERENT route (different directory/tool/method — e.g. unwritable dir -> TMPDIR/workspace, missing binary -> alternate tool or python fallback, missing path -> locate procedure, permission/tool limits -> another approach). If no route works, report blocked: what you tried and the exact error.`
                   : 'The tool FAILED. Diagnose the STDERR above, fix the ROOT CAUSE (paths/cwd/TMPDIR from ENVIRONMENT, missing binary, wrong tool), and retry DIFFERENTLY — never resend the identical failing call. Do not give a final answer yet.';
-              currentPrompt = contBase + '\n<tool_result>' + combined.substring(0, 2000) + '</tool_result>\n' + continuation;
+              currentPrompt = buildContinuation(contBase, '<tool_result>' + combined.substring(0, 3000) + '</tool_result>', continuation);
 
               // Mask successes into the activity counter; keep failures
               // visible individually (they need attention/retry).
@@ -895,9 +913,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               refreshActivity();
               sendMessage(`⚙ ${toolNameForMsg} failed\n${errMsg.slice(0, 300)}`, 'tool');
               const isJsonErr = /JSON|Unexpected|Unterminated|invalid/i.test(errMsg);
-              currentPrompt = contBase + '\n<tool_error>' + errMsg + '</tool_error>\n' + (isJsonErr
+              currentPrompt = buildContinuation(contBase, '<tool_error>' + errMsg + '</tool_error>', (isJsonErr
                 ? 'Your previous tool call was truncated or had invalid JSON — it never ran. Resend ONE complete, SHORT tool call: properly closed <cod3x-tool>...</cod3x-tool> and <cod3x-params>{...}</cod3x-params> with valid JSON. If the command is long, split it into several shorter calls instead of one long string.'
-                : 'Try again with correct parameters — but change the approach/cause, do not resend the identical failing call.');
+                : 'Try again with correct parameters — but change the approach/cause, do not resend the identical failing call.'));
               addStep('error', `Tool execution error`, { error: (e as Error).message });
             }
           }

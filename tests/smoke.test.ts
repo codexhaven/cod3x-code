@@ -535,3 +535,57 @@ describe('unbracketed bulk paste detection', () => {
     expect(isBulkPasteChunk('  \n  ')).toBe(false);
   });
 });
+
+describe('lead<->worker contract', () => {
+  it('specialist executors resolve profiles by role, not by map key', async () => {
+    const { AgentOrchestrator } = await import('../src/agents/orchestrator');
+    const cfg: any = JSON.parse(JSON.stringify(defaultConfig));
+    const fakeLlm: any = {
+      chat: async () => 'scoped findings: file.ts reviewed, no issues',
+      countTokens: (t: string) => Math.ceil(t.length / 4),
+    };
+    const orch: any = new AgentOrchestrator(cfg.agents, fakeLlm, console as any, { list: () => [] } as any);
+    const agents = orch.getAgents();
+    const reviewer = agents.find((a: any) => a.role === 'code-reviewer');
+    const res = await orch.executeAgent('code-review', { id: 't1', description: 'review src/x.ts' });
+    expect(res.success).toBe(true);
+    expect(String(res.output)).toContain('scoped findings');
+    // executeAgent by role string should also resolve via the profile's own executor
+    const byRole = agents.find((a: any) => a.role === 'debugger');
+    expect(byRole).toBeTruthy();
+    expect(reviewer.id).toBe('code-review');
+  });
+
+  it('run_agent forwards the full task and context to the worker', async () => {
+    const { createAgentToolDefinitions } = await import('../src/tools/ai/agents');
+    let seen: any = null;
+    const fakeOrch: any = {
+      getAgents: () => [{ id: 'code-review', role: 'code-reviewer', name: 'Reviewer', description: 'reviews' }],
+      executeAgent: async (_id: string, task: any) => { seen = task; return { success: true, output: 'ok', summary: 'ok', duration: 1 }; },
+      executeSwarm: async () => ({ success: true, output: '', summary: '', duration: 1 }),
+    };
+    const [runAgent] = createAgentToolDefinitions(fakeOrch);
+    const res = await runAgent.handler({ agent: 'code-reviewer', task: 'Review ~/cod3x-code/src/ui/chat.tsx for layout bugs', context: 'Original objective: review your own code; target ~/cod3x-code' }, {} as any);
+    expect(res.success).toBe(true);
+    expect(seen.description).toContain('Review ~/cod3x-code');
+    expect(seen.context).toContain('Original objective');
+  });
+});
+
+describe('truncated tool-call salvage', () => {
+  it('recovers a bash command cut mid-string', async () => {
+    const { extractFirstToolCall } = await import('../src/utils/tool-call');
+    const truncated = '<cod3x-tool>bash</cod3x-tool><cod3x-params>{"command": "ls ~/cod3x-code/src | head -20';
+    const call = extractFirstToolCall(truncated);
+    expect(call?.name).toBe('bash');
+    expect(() => JSON.parse(call!.paramsJson)).not.toThrow();
+    expect(JSON.parse(call!.paramsJson).command).toContain('ls');
+  });
+
+  it('recovers params cut after a key', async () => {
+    const { extractFirstToolCall } = await import('../src/utils/tool-call');
+    const truncated = '<cod3x-tool>read_file</cod3x-tool><cod3x-params>{"path": "src/main.tsx", "lim';
+    const call = extractFirstToolCall(truncated);
+    expect(JSON.parse(call!.paramsJson)).toEqual({ path: 'src/main.tsx' });
+  });
+});

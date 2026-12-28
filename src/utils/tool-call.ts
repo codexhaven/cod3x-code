@@ -42,6 +42,49 @@ function balancedJson(text: string, from: number): { json: string; end: number }
   return { json: '', end: -1 };
 }
 
+/**
+ * Salvage truncated params JSON: close any unterminated string and any
+ * unclosed braces/brackets so JSON.parse can recover the payload the
+ * model actually emitted (weak models routinely truncate long bash
+ * commands mid-string). Returns '' when nothing salvageable remains.
+ */
+export function salvageTruncatedJson(fragment: string): string {
+  const start = fragment.indexOf('{');
+  if (start < 0) return '';
+  const text = fragment.slice(start);
+  let depthObj = 0;
+  let depthArr = 0;
+  let inStr = false;
+  let esc = false;
+  let lastComma = -1;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (esc) { esc = false; continue; }
+    if (c === '\\') { esc = true; continue; }
+    if (c === '"') { inStr = !inStr; continue; }
+    if (inStr) continue;
+    if (c === '{') depthObj++;
+    else if (c === '}') depthObj--;
+    else if (c === '[') depthArr++;
+    else if (c === ']') depthArr--;
+    else if (c === ',') lastComma = i;
+  }
+  let salvaged = text;
+  // Trailing escape at cut point would corrupt the closing quote.
+  if (esc) salvaged = salvaged.slice(0, -1);
+  if (inStr) salvaged += '"';
+  // Drop a dangling ",key": or ",key" fragment left by the cut.
+  salvaged = salvaged.replace(/,\s*"[^"]*"?\s*:?\s*$|=*$/, '');
+  // Unclosed containers: close arrays, then objects, in the right order.
+  salvaged += ']'.repeat(Math.max(0, depthArr)) + '}'.repeat(Math.max(0, depthObj));
+  try {
+    JSON.parse(salvaged);
+    return salvaged;
+  } catch {
+    return '';
+  }
+}
+
 export function extractFirstToolCall(response: string): ExtractedToolCall | null {
   const m = response.match(TOOL_OPEN);
   if (!m || m.index === undefined) return null;
@@ -50,7 +93,12 @@ export function extractFirstToolCall(response: string): ExtractedToolCall | null
   const afterOpen = m.index + m[0].length;
   const paramsMatch = response.slice(m.index).match(PARAMS_OPEN);
   const paramsFrom = paramsMatch ? m.index + (paramsMatch.index ?? 0) + paramsMatch[0].length : afterOpen;
-  const { json, end } = paramsFrom >= 0 ? balancedJson(response, paramsFrom) : { json: '', end: -1 };
+  let { json, end } = paramsFrom >= 0 ? balancedJson(response, paramsFrom) : { json: '', end: -1 };
+  const salvaged = !json && paramsFrom >= 0 ? salvageTruncatedJson(response.slice(paramsFrom)) : '';
+  if (salvaged) {
+    json = salvaged;
+    end = response.length;
+  }
   const rawEnd = end > 0 ? end : Math.min(response.length, m.index + Math.max(m[0].length, paramsFrom - m.index) + 200);
   return {
     raw: response.slice(m.index, rawEnd),

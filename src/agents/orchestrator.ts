@@ -245,7 +245,12 @@ export class AgentOrchestrator implements IAgentOrchestrator {
 
       try {
         // Get available tools for this agent
-        const agent = this.agents.get(role) || this.agents.get('code-gen');
+        // Profiles are keyed by id but addressed by role in executors:
+        // resolve by role first (e.g. 'code-reviewer' -> id 'code-review'),
+        // then by id. Never silently run the wrong specialist.
+        const agent = Array.from(this.agents.values()).find((a) => a.role === role)
+          || this.agents.get(role)
+          || this.agents.get('code-gen');
         const agentTools = agent?.tools || [];
         const toolList = this.tools.list()
           .filter(t => agentTools.length === 0 || agentTools.includes(t.name))
@@ -269,7 +274,8 @@ Format each call exactly as:
 <cod3x-tool>tool_name</cod3x-tool>
 <cod3x-params>{"param": "value"}</cod3x-params>
 
-After all tool calls, provide a final comprehensive answer with no tool tags.`;
+After all tool calls, provide a final comprehensive answer with no tool tags.
+WORKER CONTRACT: you are a scoped evidence worker for the lead agent, not a second lead. Stay strictly on THIS task's subject/target. Return ONLY findings about that subject: files/paths examined, concrete evidence, verdicts, and gaps. Never re-ask the user what to do, never switch topics, never present raw listings/dumps as your answer, and never claim the overall objective is done — the lead synthesizes. If evidence is insufficient, say exactly what is missing.`;
 
         // Iterative agent loop (like the chat loop): feed each tool
         // result back so the agent can correct, follow up, and finally
@@ -327,7 +333,7 @@ After all tool calls, provide a final comprehensive answer with no tool tags.`;
           const notFound = /ENOENT|no such file|not found|cannot stat|Failed to read/i.test(toolResultText);
           messages.push({
             role: 'user',
-            content: `<tool_result>${toolResultText}</tool_result>\n${failed
+            content: `TASK ANCHOR (unchanged): ${task.description}${task.context ? ` | Context: ${task.context.slice(0, 600)}` : ''}\n<tool_result>${toolResultText}</tool_result>\n${failed
               ? notFound
                 ? 'That path does not exist. LOCATE it before concluding anything: list the working directory (.) and Home, then run a bounded find by name under Home and /sdcard (e.g. find ~ /sdcard -maxdepth 3 -iname \'*name*\' 2>/dev/null; watch case/hyphen variants), then retry with the real path. Do not report it missing until you have searched those places.'
                 : failStreak >= 2

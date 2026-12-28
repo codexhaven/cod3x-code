@@ -16,7 +16,7 @@ export function createAgentToolDefinitions(orchestrator: AgentOrchestrator): Too
 
   const runAgent: ToolDefinition = {
     name: 'run_agent',
-    description: `Delegate one task to a specialist agent and return its result. Agents: ${agentList}. Pick by id or role. Use for a focused subtask with a specialist (review, test, git, security...); for decomposing a big objective across several agents use run_swarm instead.`,
+    description: `Delegate one task to a specialist agent and return its result. Agents: ${agentList}. Pick by id or role. Use for a focused subtask with a specialist (review, test, git, security...); for decomposing a big objective across several agents use run_swarm instead. HANDOFF RULE: pass the FULL original objective and the exact target/path in BOTH task and context (the worker sees only what you pass — it does not share your conversation), tell it the precise evidence to return, and synthesize its result yourself; never forward its narrative verbatim.`,
     category: 'ai',
     requiresApproval: false,
     parameters: [
@@ -56,7 +56,7 @@ export function createAgentToolDefinitions(orchestrator: AgentOrchestrator): Too
 
   const runSwarm: ToolDefinition = {
     name: 'run_swarm',
-    description: 'Run a complex multi-part objective with the full multi-agent swarm: it captures intent, decomposes into parallel subtasks for the specialist agents, executes them with tools, and synthesizes one final answer. Use when the task is large, multi-faceted, or needs parallel investigation; use run_agent for one focused subtask and plain tools for simple steps.',
+    description: 'Run a complex multi-part objective with the full multi-agent swarm: it captures intent, decomposes into parallel subtasks for the specialist agents, executes them with tools, and synthesizes one final answer. Use when the task is large, multi-faceted, or needs parallel investigation; use run_agent for one focused subtask and plain tools for simple steps. HANDOFF RULE: objective must be the complete original ask with exact targets/paths, and context must carry prior findings/constraints the swarm needs — workers cannot see this conversation.',
     category: 'ai',
     requiresApproval: false,
     parameters: [
