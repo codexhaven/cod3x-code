@@ -145,7 +145,7 @@ async function initCod3x() {
     const toolRegistry = new ToolRegistry();
     const memory = new ConversationMemory();
     const llmFactory = new LLMProviderFactory(config, logger);
-    const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory.getPrimary(), logger, toolRegistry);
+    const agentOrchestrator = new AgentOrchestrator(config.agents, llmFactory, logger, toolRegistry);
 
     agentOrchestrator.initializeSwarm(config.swarm);
 
@@ -295,7 +295,7 @@ Provide complete, working solutions with error handling.`;
         logger: cod3x.logger,
         config: cod3x.config,
         platform: cod3x.platform,
-        llm: cod3x.llmFactory.getPrimary(),
+        llm: cod3x.llmFactory,
       };
 
       let response = '';
@@ -347,7 +347,7 @@ Provide complete, working solutions with error handling.`;
         logger: cod3x.logger,
         config: cod3x.config,
         platform: cod3x.platform,
-        llm: cod3x.llmFactory.getPrimary(),
+        llm: cod3x.llmFactory,
       };
 
       cod3x.toolRegistry.setContext(context);

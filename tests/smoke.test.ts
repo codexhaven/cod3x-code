@@ -7,6 +7,8 @@ import { OpencodeLocalProvider, extractTextParts } from '../src/llm/opencode-loc
 import { LLMProviderFactory } from '../src/llm/provider';
 import { displayModel, fitText } from '../src/ui/header-utils';
 import { filterCommands } from '../src/ui/slash-commands';
+import { tokenizeChunk } from '../src/ui/chat';
+import { definition as thinkTool } from '../src/tools/ai/think';
 
 describe('count_tokens tool', () => {
   it('counts characters, words, lines and approx tokens for inline text', async () => {
@@ -465,5 +467,66 @@ describe('ask_user tool', () => {
     const res = await askUser.handler({ question: 'which?', options: ['a', 'b'] }, ctx);
     expect(res.success).toBe(false);
     expect(String(res.error)).toContain('dismissed');
+  });
+});
+
+
+describe('nested LLM tool model routing', () => {
+  it('think uses the factory-configured model instead of the raw provider default', async () => {
+    const seen: any[] = [];
+    const cfg = JSON.parse(JSON.stringify(defaultConfig));
+    cfg.ai.provider = 'custom';
+    cfg.ai.model = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+    const factory = new LLMProviderFactory(cfg, console as any);
+    const custom: any = factory.get('custom' as any);
+    custom.chat = async (_messages: any[], options: any) => {
+      seen.push(options);
+      return 'reasoned';
+    };
+    const context: any = { llm: factory };
+    const res = await thinkTool.handler({ problem: 'test problem' }, context);
+    expect(res.success).toBe(true);
+    expect(seen).toEqual([expect.objectContaining({ model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' })]);
+  });
+});
+
+describe('bracketed paste tokenization', () => {
+  it('keeps a complete paste as buffered text, including its trailing newline', () => {
+    const { tokens, rest } = tokenizeChunk('\x1b[200~first line\nsecond line\n\x1b[201~');
+    expect(rest).toBe('');
+    expect(tokens).toEqual([
+      { raw: '\x1b[200~', key: { pasteStart: true } },
+      { raw: 'first line\nsecond line\n', key: { pasteStart: true } },
+      { raw: '\x1b[201~', key: { pasteEnd: true } },
+    ]);
+    expect(tokens.some((t) => t.key.return)).toBe(false);
+  });
+
+  it('does not turn a pasted newline into Enter', () => {
+    const { tokens } = tokenizeChunk('\x1b[200~hello\n\x1b[201~');
+    expect(tokens.filter((t) => t.key.return)).toHaveLength(0);
+  });
+});
+
+
+describe('split bracketed paste tokenization', () => {
+  it('preserves paste state and text across chunk boundaries', () => {
+    const first = tokenizeChunk('\x1b[200~first', false);
+    const second = tokenizeChunk(' line\nsecond\n\x1b[201~', first.inPaste);
+    expect(first.inPaste).toBe(true);
+    expect(second.inPaste).toBe(false);
+    expect(second.tokens.some((t) => t.key.return)).toBe(false);
+    expect([...first.tokens, ...second.tokens].map((t) => t.raw).join('')).toContain('first line\nsecond\n');
+  });
+});
+
+describe('unbracketed bulk paste detection', () => {
+  it('flags long or newline-bearing chunks, not ordinary keystrokes', async () => {
+    const { isBulkPasteChunk } = await import('../src/ui/chat');
+    expect(isBulkPasteChunk('a')).toBe(false);
+    expect(isBulkPasteChunk('hello')).toBe(false);
+    expect(isBulkPasteChunk('x'.repeat(24))).toBe(true);
+    expect(isBulkPasteChunk('short\nsecond line')).toBe(true);
+    expect(isBulkPasteChunk('short\r\nsecond line')).toBe(true);
   });
 });

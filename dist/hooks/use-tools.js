@@ -19,7 +19,7 @@ export function useTools({ toolRegistry, permissions, logger, config, llmFactory
                 logger,
                 config,
                 platform,
-                llm: llmFactory.getPrimary(),
+                llm: llmFactory,
                 askUser,
             };
             toolRegistry.setContext(context);

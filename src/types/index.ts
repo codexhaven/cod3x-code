@@ -109,7 +109,7 @@ export interface ToolContext {
   logger: Logger;
   config: Config;
   platform: PlatformInfo;
-  llm: LLMProvider;
+  llm: Pick<LLMProviderFactory, 'chat' | 'stream' | 'countTokens'>;
   /**
    * Interactive prompt: ask the user a question with options and await
    * their tap/number pick. Set by the TUI (app.tsx) so tools like

@@ -52,6 +52,56 @@ interface ChatInterfaceProps {
  *  reflowing the whole frame (the twitch/shake users saw). The height
  *  adapts to small terminals via inputRowsForHeight(). */
 export declare const inputRowsForHeight: (rows: number) => number;
+type ParsedKey = {
+    upArrow?: boolean;
+    downArrow?: boolean;
+    leftArrow?: boolean;
+    rightArrow?: boolean;
+    return?: boolean;
+    tab?: boolean;
+    backspace?: boolean;
+    delete?: boolean;
+    escape?: boolean;
+    ctrl?: boolean;
+    meta?: boolean;
+    shift?: boolean;
+    home?: boolean;
+    end?: boolean;
+    pageUp?: boolean;
+    pageDown?: boolean;
+    mouse?: boolean;
+    mouseButton?: number;
+    mouseX?: number;
+    mouseY?: number;
+    mouseRelease?: boolean;
+    pasteStart?: boolean;
+    pasteEnd?: boolean;
+};
+/**
+ * Split a raw stdin chunk into individual key tokens.
+ *
+ * Ink's useInput parses a whole chunk as ONE keypress (see its docs:
+ * pasted text arrives as a single callback), so fast typing, tmux
+ * send-keys, or a terminal coalescing reads loses keys after the first.
+ * Worse, Ink maps '\x7f' — the Backspace/DEL key on Termux and most
+ * terminals — to forward-delete, so at end-of-line "Del" did nothing.
+ * Reading raw stdin lets us process every token and tell '\x7f'
+ * (backspace) apart from ESC[3~ (forward delete).
+ * A trailing incomplete escape sequence is returned as `rest` to be
+ * prepended to the next chunk.
+ */
+/** Paste-like unbracketed input: one physical chunk that is long or
+ *  contains a newline. Ordinary keystrokes arrive as tiny chunks without
+ *  newlines, so they keep their existing per-key behaviour. */
+export declare function isBulkPasteChunk(text: string): boolean;
+export declare function tokenizeChunk(text: string, inPaste?: boolean): {
+    tokens: {
+        raw: string;
+        key: ParsedKey;
+    }[];
+    rest: string;
+    inPaste: boolean;
+};
 export declare const ChatInterface: React.FC<ChatInterfaceProps>;
 export default ChatInterface;
 //# sourceMappingURL=chat.d.ts.map

@@ -30,11 +30,43 @@ export const inputRowsForHeight = (rows) => (rows < 26 ? 2 : rows < 34 ? 3 : 4);
  * A trailing incomplete escape sequence is returned as `rest` to be
  * prepended to the next chunk.
  */
-function tokenizeChunk(text) {
+/** Paste-like unbracketed input: one physical chunk that is long or
+ *  contains a newline. Ordinary keystrokes arrive as tiny chunks without
+ *  newlines, so they keep their existing per-key behaviour. */
+export function isBulkPasteChunk(text) {
+    return text.length >= 24 || /[\r\n]/.test(text);
+}
+export function tokenizeChunk(text, inPaste = false) {
+    return tokenizeChunkInternal(text, inPaste);
+}
+function tokenizeChunkInternal(text, inPaste) {
     const tokens = [];
     let rest = '';
     let i = 0;
     while (i < text.length) {
+        if (inPaste) {
+            const end = text.indexOf('\x1b[201~', i);
+            if (end === -1) {
+                // A trailing partial end marker must survive to the next chunk.
+                let keep = 0;
+                for (let k = Math.max(i, text.length - 6); k < text.length; k++) {
+                    if ('\x1b[201~'.startsWith(text.slice(k)))
+                        keep = text.length - k;
+                }
+                const textEnd = text.length - keep;
+                if (textEnd > i)
+                    tokens.push({ raw: text.slice(i, textEnd), key: { pasteStart: true } });
+                rest = keep ? text.slice(textEnd) : '';
+                i = text.length;
+                break;
+            }
+            if (end > i)
+                tokens.push({ raw: text.slice(i, end), key: { pasteStart: true } });
+            tokens.push({ raw: '\x1b[201~', key: { pasteEnd: true } });
+            inPaste = false;
+            i = end + '\x1b[201~'.length;
+            continue;
+        }
         const ch = text[i];
         const code = text.charCodeAt(i);
         if (ch === '\x1b') {
@@ -113,7 +145,11 @@ function tokenizeChunk(text) {
                         break;
                     case '~': {
                         const c = parts[0];
-                        if (c === 3)
+                        if (c === 200)
+                            key.pasteStart = true;
+                        else if (c === 201)
+                            key.pasteEnd = true;
+                        else if (c === 3)
                             key.delete = true;
                         else if (c === 1 || c === 7)
                             key.home = true;
@@ -128,6 +164,8 @@ function tokenizeChunk(text) {
                     default: break; // bracketed-paste markers etc: token ignored downstream
                 }
                 tokens.push({ raw: text.slice(i, j + 1), key });
+                if (key.pasteStart)
+                    inPaste = true;
                 i = j + 1;
                 continue;
             }
@@ -198,7 +236,7 @@ function tokenizeChunk(text) {
         tokens.push({ raw: text.slice(i, j), key: {} });
         i = j;
     }
-    return { tokens, rest };
+    return { tokens, rest, inPaste };
 }
 /** Approx rendered line count of text wrapped at `width` columns. */
 function wrappedLineCount(text, width) {
@@ -265,8 +303,11 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // the Ink useInput fallback once the raw listener is attached.
     const rawHandledRef = useRef(false);
     const escBufferRef = useRef('');
+    const pasteBufferRef = useRef('');
+    const inPasteRef = useRef(false);
     const escTimerRef = useRef(null);
     const processTokenRef = useRef(() => { });
+    const insertTextRefs = useRef(() => { });
     const lastMouseYRef = useRef(null);
     const askPromptRef = useRef(askPrompt);
     askPromptRef.current = askPrompt;
@@ -504,6 +545,27 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         const curSuggestions = filterCommands(curInput);
         const curPaletteOpen = curSuggestions.length > 0 && !pickerActive;
         const isDelete = key.delete || raw === '\x1b[3~' || /^\x1b\[3[;\d]*~$/.test(raw || '');
+        if (key.pasteStart) {
+            inPasteRef.current = true;
+            // The tokenizer marks only the paste payload with pasteStart; the
+            // start marker itself arrives as its own token and must not be
+            // inserted into the draft.
+            if (raw !== '\x1b[200~')
+                pasteBufferRef.current += raw.replace(/\r/g, '');
+            return;
+        }
+        if (inPasteRef.current && !key.pasteEnd) {
+            pasteBufferRef.current += raw.replace(/\r/g, '');
+            return;
+        }
+        if (key.pasteEnd) {
+            inPasteRef.current = false;
+            const pasted = pasteBufferRef.current;
+            pasteBufferRef.current = '';
+            if (pasted)
+                insertText(pasted);
+            return;
+        }
         // Transcript viewport scrolling (complete responses stay reachable).
         if (key.pageUp) {
             setScrollOffset((o) => o + Math.max(1, linesBudget));
@@ -739,6 +801,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         }
     };
     processTokenRef.current = processToken;
+    insertTextRefs.current = insertText;
     // Fallback for non-TTY stdin (pipes/automation), where raw mode and the
     // raw listener below aren't available. Ink parses one keypress per
     // chunk here; the raw path is what interactive terminals use.
@@ -759,11 +822,21 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         const onData = (chunk) => {
             const text = escBufferRef.current + (Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
             escBufferRef.current = '';
+            // Unbracketed paste (some terminals/clipboards): buffer a bulk
+            // chunk as ONE unsent draft. Without this, embedded \n bytes were
+            // tokenized as Enter and the text was submitted in fragments.
+            // Bracketed paste keeps its own path below via inPasteRef.
+            if (!inPasteRef.current && !text.includes('\x1b[200~') && isBulkPasteChunk(text)) {
+                insertTextRefs.current(text.replace(/\r/g, ''));
+                return;
+            }
             if (escTimerRef.current) {
                 clearTimeout(escTimerRef.current);
                 escTimerRef.current = null;
             }
-            const { tokens, rest } = tokenizeChunk(text);
+            const tokenized = tokenizeChunkInternal(text, inPasteRef.current);
+            const { tokens, rest } = tokenized;
+            inPasteRef.current = tokenized.inPaste;
             escBufferRef.current = rest;
             for (const tok of tokens)
                 processTokenRef.current(tok.raw, tok.key);
@@ -771,6 +844,8 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 // Incomplete escape sequence: flush as a bare Escape shortly,
                 // in case it really was the Escape key split across reads.
                 escTimerRef.current = setTimeout(() => {
+                    if (inPasteRef.current)
+                        return;
                     escBufferRef.current = '';
                     escTimerRef.current = null;
                     processTokenRef.current('\x1b', { escape: true });
@@ -782,6 +857,8 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             stdin.off('data', onData);
             rawHandledRef.current = false;
             escBufferRef.current = '';
+            pasteBufferRef.current = '';
+            inPasteRef.current = false;
             if (escTimerRef.current) {
                 clearTimeout(escTimerRef.current);
                 escTimerRef.current = null;
