@@ -306,8 +306,15 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // Workbench grows with the terminal (uses space that would otherwise
   // sit empty below the status bar on tall screens); still a FIXED
   // reservation per height, so the transcript never resizes mid-turn.
-  const WORKBENCH_ROWS = Math.max(5, Math.min(10, Math.floor(termHeight * 0.28)));
-  const streamCapLines = WORKBENCH_ROWS - 1;
+  const workbenchActive = !!(
+    isThinking || isStreaming ||
+    (activityDetails && activityDetails.length > 0) ||
+    (activityText && activityText.trim())
+  );
+  const WORKBENCH_ROWS = workbenchActive
+    ? Math.max(5, Math.min(10, Math.floor(termHeight * 0.28)))
+    : 0;
+  const streamCapLines = Math.max(1, WORKBENCH_ROWS - 1);
   const streamDisplayText = streamingText
     ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
     : '';
@@ -713,9 +720,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     return () => { stdout.off?.('resize', onResize); };
   }, [stdout]);
 
-  // Workbench contents (borrowed space): live stream tail / expanded
-  // step details / spinner / activity counter — tail-capped to the
-  // fixed workbench height so the frame never changes height.
+  // Workbench contents (borrowed space): progress feed / live stream
+  // tail / spinner / activity counter — shown only while a turn is
+  // active; collapses away (0 rows) when idle so the transcript and
+  // composer reclaim the space.
   const workbenchNodes: React.ReactNode[] = [];
   // Progress report feed: every lead-agent decision (▸) and tool/agent
   // result line from this turn, latest last — collapsed shows the last
@@ -755,9 +763,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         
       {/* Workbench — borrowed space where tool calls live/stream;
           the formatted final answer lands in the transcript above. */}
-      <Box flexDirection="column" justifyContent="flex-end" height={WORKBENCH_ROWS} paddingX={2}>
-        {workbenchVisible}
-      </Box>
+      {workbenchActive && (
+        <Box flexDirection="column" justifyContent="flex-end" height={WORKBENCH_ROWS} paddingX={2}>
+          {workbenchVisible}
+        </Box>
+      )}
 
         {/* Trail Panel */}
         {trail && trail.steps.length > 0 && (

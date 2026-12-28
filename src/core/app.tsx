@@ -743,20 +743,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             // (log showed a 22k narration carried into each next turn).
             const narration = stripToolMarkup(response).trim();
             const narrationShort = narration.length > 600 ? narration.slice(0, 600) + '…' : narration;
-            // Step reports go on the MAIN STAGE (transcript, in flow order,
-            // one line per decision — scroll follows down); the detailed
-            // tool execution/results stay in the workbench feed below.
-            // Full narration still goes back to the model via contBase.
-            if (narrationShort) {
-              const decision = narrationShort.split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
-              if (decision && decision !== lastDecision) {
-                lastDecision = decision;
-                refreshActivity();
-                // Main-stage step report: the lead announces what it will
-                // do NEXT in the transcript flow (scroll follows down);
-                // tool execution itself stays in the workbench below.
-                sendMessage(decision.slice(0, 200), 'assistant');
-              }
+            // Main-stage narration: post the FULL lead narration block in
+            // transcript flow order (scroll follows down as work proceeds).
+            // Only skip a block identical to the immediately previous one —
+            // genuine repeats elsewhere stay visible. Tool execution and
+            // result digests stay in the workbench feed below; the full
+            // narration also goes back to the model via contBase.
+            if (narrationShort && narrationShort !== lastDecision) {
+              lastDecision = narrationShort;
+              refreshActivity();
+              sendMessage(narrationShort, 'assistant');
             }
             const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolCall.raw}`;
 
@@ -854,7 +850,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
           
           const activitySummary = formatActivity(activity);
-          setActivityDetails(stepDetails);
+          // Clear the workbench feed at turn end so it collapses away;
+          // the '+ N commands' summary line in the transcript remains.
+          setActivityDetails([]);
           if (activitySummary) {
             sendMessage(activitySummary + (failedTools ? ` (${failedTools} failed)` : ''), 'system');
           }
@@ -871,6 +869,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         setIsThinking(false);
         setStreamingText('');
         setActivityText('');
+        setActivityDetails([]);
         setStatusMessage('Ready');
       }
     },
