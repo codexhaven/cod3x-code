@@ -78,6 +78,11 @@ type ParsedKey = {
  *  contains a newline. Ordinary keystrokes arrive as tiny chunks without
  *  newlines, so they keep their existing per-key behaviour. */
 export function isBulkPasteChunk(text: string): boolean {
+  // A chunk of ONLY line terminators/whitespace is a bare Enter (or
+  // Ctrl+J), not paste — it must reach the normal submit/newline path,
+  // otherwise Enter silently dies and nothing can be sent.
+  const hasContent = text.replace(/[\r\n]/g, '').trim().length > 0;
+  if (!hasContent) return false;
   return text.length >= 24 || /[\r\n]/.test(text);
 }
 

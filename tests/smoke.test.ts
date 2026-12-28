@@ -528,5 +528,10 @@ describe('unbracketed bulk paste detection', () => {
     expect(isBulkPasteChunk('x'.repeat(24))).toBe(true);
     expect(isBulkPasteChunk('short\nsecond line')).toBe(true);
     expect(isBulkPasteChunk('short\r\nsecond line')).toBe(true);
+    // Bare Enter / Ctrl+J chunks must NOT be treated as paste (regression:
+    // they were swallowed and nothing could be submitted).
+    expect(isBulkPasteChunk('\r')).toBe(false);
+    expect(isBulkPasteChunk('\n')).toBe(false);
+    expect(isBulkPasteChunk('  \n  ')).toBe(false);
   });
 });
