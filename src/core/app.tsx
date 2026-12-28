@@ -127,8 +127,18 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 }) => {
   const { exit } = useApp();
   const { stdout } = useStdout();
+  const [, setSizeTick] = useState(0);
+  useEffect(() => {
+    if (!stdout) return;
+    const onResize = () => {
+      try { stdout.write('\x1b[2J\x1b[H'); } catch { /* ignore */ }
+      setSizeTick((t) => t + 1);
+    };
+    stdout.on('resize', onResize);
+    return () => { stdout.off?.('resize', onResize); };
+  }, [stdout]);
   const termWidth = stdout?.columns ?? 80;
-  const termHeight = stdout?.rows ?? 24;
+  const termHeight = Math.max(10, stdout?.rows ?? 24);
   // 'chat' is the unified session conversation (swarm runs per-message
   // inside it); 'trail' overlays the debug trail in the same surface.
   const [mode, setMode] = useState<'chat' | 'trail'>('chat');
@@ -783,7 +793,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             // Cap it: reasoning models can ramble for tens of thousands of
             // chars around a call, which then balloons every later prompt
             // (log showed a 22k narration carried into each next turn).
-            const narration = stripToolMarkup(response).trim();
+            // Narration cleaning: sub-agent/tool dumps ('subagent X
+            // reporting...', raw listings, truncated splices) must never
+            // reach the user verbatim — the lead synthesizes its own
+            // clean step report from them before posting.
+            const cleanNarration = (t: string) => t
+              .replace(/\b(sub-?agent|worker|spawned agent)\s+\w+\s+(report(s|ing)?|says?|found|returned|completed)\b[^.]*\.?/gi, '')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+            const narrationRaw = stripToolMarkup(response).trim();
+            const narration = cleanNarration(narrationRaw);
             const narrationShort = narration.length > 600 ? narration.slice(0, 600) + '…' : narration;
             // Main-stage narration: post the FULL lead narration block in
             // transcript flow order (scroll follows down as work proceeds).
