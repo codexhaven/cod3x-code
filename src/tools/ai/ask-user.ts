@@ -10,7 +10,7 @@ import { ToolDefinition } from '@codex-types/index';
  */
 export const definition: ToolDefinition = {
   name: 'ask_user',
-  description: 'Ask the USER a clarifying question with concrete options and wait for their choice (tap a tab-row option or type the number). Use ONLY when the path is genuinely ambiguous (which target/file/repo/approach?) or information is missing — not for routine progress. Options: 2-4 short labels, most sensible first. Returns the chosen option as the result.',
+  description: 'Ask the USER a clarifying question with concrete options and wait for their choice (tap an option, press its number, or type a free-form answer). Use ONLY when the path is genuinely ambiguous (which target/file/repo/approach?) or information is missing — not for routine progress. Options: 2-4 short labels, most sensible first. The returned answer IS the decision: act on it immediately, never re-ask in prose.',
   category: 'ai',
   requiresApproval: false,
   parameters: [

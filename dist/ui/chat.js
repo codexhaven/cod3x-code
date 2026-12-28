@@ -831,11 +831,13 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             workbenchNodes.push(_jsx(Text, { children: ln }, `ws${i}`));
         });
     }
-    if (isThinking && !streamDisplayText) {
-        workbenchNodes.push(_jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }, "wspin"));
-    }
-    else if (isStreaming && !streamDisplayText) {
-        workbenchNodes.push(_jsx(Text, { color: "cyan", children: "Streaming..." }, "wspin"));
+    if (!askPrompt) {
+        if (isThinking && !streamDisplayText) {
+            workbenchNodes.push(_jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }, "wspin"));
+        }
+        else if (isStreaming && !streamDisplayText) {
+            workbenchNodes.push(_jsx(Text, { color: "cyan", children: "Streaming..." }, "wspin"));
+        }
     }
     if (activityText) {
         workbenchNodes.push(_jsx(Text, { dimColor: true, children: activityText }, "wact"));
@@ -844,7 +846,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenLinesAbove > 0 && (_jsx(Text, { dimColor: true, children: fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth)) })), visibleMessages.map((msg, idx) => (_jsx(React.Fragment, { children: _jsx(MessageBubble, { message: msg, config: config }) }, idx))), workbenchActive && (_jsx(Box, { flexDirection: "column", justifyContent: "flex-end", height: WORKBENCH_ROWS, paddingX: 2, children: workbenchVisible })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
                         const gi = paletteStart + i;
                         return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));
-                    }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { paddingX: 1, flexDirection: "column", height: INPUT_ROWS, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [isThinking ? '...' : '>', " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText('Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
+                    }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { paddingX: 1, flexDirection: "column", height: INPUT_ROWS, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: askPrompt ? 'yellow' : 'cyan', children: [askPrompt ? '?' : (isThinking ? '...' : '>'), " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText(askPrompt ? 'Type your answer… (or tap/press a number above)' : 'Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
                     const row = visibleRows[vi];
                     if (!row)
                         return _jsx(Text, { children: " " }, vi);

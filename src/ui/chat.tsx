@@ -774,10 +774,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       workbenchNodes.push(<Text key={`ws${i}`}>{ln}</Text>);
     });
   }
-  if (isThinking && !streamDisplayText) {
-    workbenchNodes.push(<Text key="wspin" color="yellow"><Spinner /> Thinking...</Text>);
-  } else if (isStreaming && !streamDisplayText) {
-    workbenchNodes.push(<Text key="wspin" color="cyan">Streaming...</Text>);
+  if (!askPrompt) {
+    if (isThinking && !streamDisplayText) {
+      workbenchNodes.push(<Text key="wspin" color="yellow"><Spinner /> Thinking...</Text>);
+    } else if (isStreaming && !streamDisplayText) {
+      workbenchNodes.push(<Text key="wspin" color="cyan">Streaming...</Text>);
+    }
   }
   if (activityText) {
     workbenchNodes.push(<Text key="wact" dimColor>{activityText}</Text>);
@@ -839,9 +841,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         {input === '' ? (
           <>
             <Text>
-              <Text color="cyan">{isThinking ? '...' : '>'} </Text>
+              <Text color={askPrompt ? 'yellow' : 'cyan'}>{askPrompt ? '?' : (isThinking ? '...' : '>')} </Text>
               <Text inverse> </Text>
-              <Text dimColor>{fitText('Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3))}</Text>
+              <Text dimColor>{fitText(askPrompt ? 'Type your answer… (or tap/press a number above)' : 'Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3))}</Text>
             </Text>
             {Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (
               <Text key={i}> </Text>

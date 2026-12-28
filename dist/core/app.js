@@ -109,12 +109,16 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     // in the workbench area; user picks by tap/number, or types free-form.
     const [askPrompt, setAskPrompt] = useState(null);
     const askResolveRef = useRef(null);
-    const resolveAsk = (v) => {
+    const resolveAskRef = useRef(() => { });
+    resolveAskRef.current = (v) => {
         const r = askResolveRef.current;
         askResolveRef.current = null;
         setAskPrompt(null);
         r?.(v);
     };
+    const resolveAsk = useCallback((v) => resolveAskRef.current(v), []);
+    const askPromptStateRef = useRef(null);
+    askPromptStateRef.current = askPrompt;
     const askUser = useCallback((question, options) => {
         return new Promise((resolve) => {
             askResolveRef.current?.(null); // never leave a previous question hanging
@@ -625,6 +629,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     setSessions((prev) => prev.map((s, i) => (i === activeSessionRef.current ? { ...s, label } : s)));
                 }
             }
+        }
+        if (askPromptStateRef.current) {
+            resolveAsk(content.trim() || null);
+            return;
         }
         if (isThinkingRef.current) {
             actionQueueRef.current.push({ type: 'prompt', content });

@@ -155,12 +155,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   // in the workbench area; user picks by tap/number, or types free-form.
   const [askPrompt, setAskPrompt] = useState<null | { question: string; options: string[]; index: number }>(null);
   const askResolveRef = useRef<((v: string | null) => void) | null>(null);
-  const resolveAsk = (v: string | null) => {
+  const resolveAskRef = useRef<(v: string | null) => void>(() => {});
+  resolveAskRef.current = (v: string | null) => {
     const r = askResolveRef.current;
     askResolveRef.current = null;
     setAskPrompt(null);
     r?.(v);
   };
+  const resolveAsk = useCallback((v: string | null) => resolveAskRef.current(v), []);
+  const askPromptStateRef = useRef<typeof askPrompt>(null);
+  askPromptStateRef.current = askPrompt;
   const askUser = useCallback((question: string, options: string[]) => {
     return new Promise<string | null>((resolve) => {
       askResolveRef.current?.(null); // never leave a previous question hanging
@@ -632,6 +636,10 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             setSessions((prev) => prev.map((s, i) => (i === activeSessionRef.current ? { ...s, label } : s)));
           }
         }
+      }
+      if (askPromptStateRef.current) {
+        resolveAsk(content.trim() || null);
+        return;
       }
       if (isThinkingRef.current) {
         actionQueueRef.current.push({ type: 'prompt', content });
