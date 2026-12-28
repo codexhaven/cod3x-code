@@ -110,6 +110,14 @@ export interface ToolContext {
   config: Config;
   platform: PlatformInfo;
   llm: LLMProvider;
+  /**
+   * Interactive prompt: ask the user a question with options and await
+   * their tap/number pick. Set by the TUI (app.tsx) so tools like
+   * ask_user can pause the turn for clarification. Resolves null when
+   * no interactive surface is available (then tools must proceed or
+   * report blocked honestly).
+   */
+  askUser?: (question: string, options: string[]) => Promise<string | null>;
 }
 
 export interface ToolResult {

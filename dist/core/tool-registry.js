@@ -83,6 +83,7 @@ import * as projectScripts from '../tools/project/scripts.js';
 import * as think from '../tools/ai/think.js';
 import * as complexPrompt from '../tools/ai/complex-prompt.js';
 import * as multiStep from '../tools/ai/multi-step.js';
+import * as askUser from '../tools/ai/ask-user.js';
 // ─── Browser Tools (5) ───
 import * as browsePage from '../tools/browser/browse.js';
 import * as scrapeContent from '../tools/browser/scrape.js';
@@ -378,6 +379,7 @@ export class ToolRegistry {
         this.register(think.definition);
         this.register(complexPrompt.definition);
         this.register(multiStep.definition);
+        this.register(askUser.definition);
         // Browser (6)
         this.register(browsePage.definition);
         this.register(scrapeContent.definition);

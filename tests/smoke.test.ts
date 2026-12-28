@@ -435,3 +435,35 @@ describe('tab tap rects (touch switching)', () => {
     expect(wide[0].end).toBeGreaterThan(narrow[0].end);
   });
 });
+
+describe('ask_user tool', () => {
+  it('requires a question and 2+ options', async () => {
+    const { definition: askUser } = await import('../src/tools/ai/ask-user');
+    expect((await askUser.handler({ options: ['a', 'b'] }, {} as any)).success).toBe(false);
+    expect((await askUser.handler({ question: 'which?', options: ['only'] }, {} as any)).success).toBe(false);
+  });
+
+  it('fails honestly (no fake answer) without an interactive surface', async () => {
+    const { definition: askUser } = await import('../src/tools/ai/ask-user');
+    const res = await askUser.handler({ question: 'which repo?', options: ['a/repo', 'b/repo'] }, { cwd: process.cwd() } as any);
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('No interactive prompt available');
+  });
+
+  it('returns the user pick as the tool result', async () => {
+    const { definition: askUser } = await import('../src/tools/ai/ask-user');
+    const ctx: any = { cwd: process.cwd(), askUser: async () => 'b/repo' };
+    const res = await askUser.handler({ question: 'which repo?', options: ['a/repo', 'b/repo'] }, ctx);
+    expect(res.success).toBe(true);
+    expect(String(res.output)).toContain('b/repo');
+    expect(res.data.answer).toBe('b/repo');
+  });
+
+  it('surfaces dismissal honestly', async () => {
+    const { definition: askUser } = await import('../src/tools/ai/ask-user');
+    const ctx: any = { cwd: process.cwd(), askUser: async () => null };
+    const res = await askUser.handler({ question: 'which?', options: ['a', 'b'] }, ctx);
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('dismissed');
+  });
+});

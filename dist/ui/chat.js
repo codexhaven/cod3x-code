@@ -241,7 +241,7 @@ function wrapLines(text, width) {
         lines.push(...wrapParagraph(para, width));
     return lines.length ? lines : [''];
 }
-export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, onToggleActivity, tabRects, onTapSession, }) => {
+export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, onToggleActivity, tabRects, onTapSession, askPrompt, onAskPick, onAskAnswer: onAskAnswerProp, }) => {
     const [input, setInput] = useState('');
     const [cursor, setCursor] = useState(0);
     const [history, setHistory] = useState([]);
@@ -268,6 +268,10 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const escTimerRef = useRef(null);
     const processTokenRef = useRef(() => { });
     const lastMouseYRef = useRef(null);
+    const askPromptRef = useRef(askPrompt);
+    askPromptRef.current = askPrompt;
+    const onAskAnswerRef = useRef(null);
+    onAskAnswerRef.current = onAskAnswerProp || null;
     const { stdout } = useStdout();
     const { stdin } = useStdin();
     const termWidth = stdout?.columns ?? 80;
@@ -465,6 +469,12 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         setHistory(historyRef.current);
         setHistoryIndex(-1);
         const trimmed = value.trim();
+        // While ask_user is pending, typed text answers the question
+        // (digits handled by app-level keys; anything else is free-form).
+        if (askPromptRef.current && onAskAnswerRef.current) {
+            onAskAnswerRef.current(trimmed);
+            return;
+        }
         if (trimmed === '/') {
             inputRef.current = '/';
             cursorRef.current = 1;
@@ -529,6 +539,15 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 const belowChat = Math.max(0, (chromeRows ?? 4) - 1); // status/picker/form rows under chat
                 const chatLastRow = termHeight - belowChat;
                 const composerFirstRow = chatLastRow - INPUT_ROWS;
+                if (askPromptRef.current && onAskPick) {
+                    // Options render at the workbench top, one row each.
+                    const wbTop = composerFirstRow - WORKBENCH_ROWS;
+                    const oi = ty - (wbTop + 1);
+                    if (oi >= 0 && oi < askPromptRef.current.options.length) {
+                        onAskPick(oi);
+                        return;
+                    }
+                }
                 if (ty >= composerFirstRow && ty < chatLastRow) {
                     const row = rows[winStart + (ty - composerFirstRow)];
                     if (row) {
@@ -792,6 +811,13 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // active; collapses away (0 rows) when idle so the transcript and
     // composer reclaim the space.
     const workbenchNodes = [];
+    if (askPrompt) {
+        workbenchNodes.push(_jsx(Text, { bold: true, color: "#00D4AA", children: fitText(`? ${askPrompt.question}`, Math.max(8, termWidth - 6)) }, "wq"));
+        askPrompt.options.forEach((opt, i) => {
+            workbenchNodes.push(_jsx(Text, { color: i === askPrompt.index ? 'green' : 'gray', children: `${i === askPrompt.index ? '❯' : ' '} ${i + 1}. ${fitText(opt, Math.max(8, termWidth - 10))}` }, `wo${i}`));
+        });
+        workbenchNodes.push(_jsx(Text, { dimColor: true, children: "Type a number, tap an option, or type your own answer \u00B7 Esc dismiss" }, "wh"));
+    }
     // Progress report feed: every lead-agent decision (▸) and tool/agent
     // result line from this turn, latest last — collapsed shows the last
     // 2, expanded (tap/Ctrl+O) shows 4. This is how the user follows

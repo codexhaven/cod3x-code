@@ -15,9 +15,11 @@ interface UseToolsOptions {
   config: Config;
   llmFactory: LLMProviderFactory;
   platform: PlatformInfo;
+  /** Interactive question prompt (ask_user tool). Optional: absent in non-interactive runs. */
+  askUser?: (question: string, options: string[]) => Promise<string | null>;
 }
 
-export function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform }: UseToolsOptions) {
+export function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform, askUser }: UseToolsOptions) {
   const [executingTools, setExecutingTools] = useState<string[]>([]);
 
   const executeTool = useCallback(async (name: string, params: Record<string, unknown>): Promise<ToolResult> => {
@@ -35,6 +37,7 @@ export function useTools({ toolRegistry, permissions, logger, config, llmFactory
         config,
         platform,
         llm: llmFactory.getPrimary(),
+        askUser,
       };
 
       toolRegistry.setContext(context);
@@ -48,7 +51,7 @@ export function useTools({ toolRegistry, permissions, logger, config, llmFactory
     } finally {
       setExecutingTools((prev) => prev.filter((t) => t !== name));
     }
-  }, [toolRegistry, permissions, logger, config, llmFactory, platform]);
+  }, [toolRegistry, permissions, logger, config, llmFactory, platform, askUser]);
 
   return { executeTool, executingTools };
 }

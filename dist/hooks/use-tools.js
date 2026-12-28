@@ -5,7 +5,7 @@
  * ═══════════════════════════════════════════════════════════════
  */
 import { useState, useCallback } from 'react';
-export function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform }) {
+export function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform, askUser }) {
     const [executingTools, setExecutingTools] = useState([]);
     const executeTool = useCallback(async (name, params) => {
         setExecutingTools((prev) => [...prev, name]);
@@ -20,6 +20,7 @@ export function useTools({ toolRegistry, permissions, logger, config, llmFactory
                 config,
                 platform,
                 llm: llmFactory.getPrimary(),
+                askUser,
             };
             toolRegistry.setContext(context);
             const result = await toolRegistry.execute(name, params);
@@ -33,7 +34,7 @@ export function useTools({ toolRegistry, permissions, logger, config, llmFactory
         finally {
             setExecutingTools((prev) => prev.filter((t) => t !== name));
         }
-    }, [toolRegistry, permissions, logger, config, llmFactory, platform]);
+    }, [toolRegistry, permissions, logger, config, llmFactory, platform, askUser]);
     return { executeTool, executingTools };
 }
 export default useTools;

@@ -151,6 +151,24 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [activityExpanded, setActivityExpanded] = useState(false);
   const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme' | 'settings'; items: string[]; index: number } | null>(null);
   const [providerForm, setProviderForm] = useState<null | { step: number; name: string; baseURL: string; apiKey: string; model: string }>(null);
+  // Interactive clarification (ask_user tool): question + options shown
+  // in the workbench area; user picks by tap/number, or types free-form.
+  const [askPrompt, setAskPrompt] = useState<null | { question: string; options: string[]; index: number }>(null);
+  const askResolveRef = useRef<((v: string | null) => void) | null>(null);
+  const resolveAsk = (v: string | null) => {
+    const r = askResolveRef.current;
+    askResolveRef.current = null;
+    setAskPrompt(null);
+    r?.(v);
+  };
+  const askUser = useCallback((question: string, options: string[]) => {
+    return new Promise<string | null>((resolve) => {
+      askResolveRef.current?.(null); // never leave a previous question hanging
+      askResolveRef.current = resolve;
+      setAskPrompt({ question, options, index: 0 });
+      setStatusMessage('Waiting for your choice…');
+    });
+  }, []);
   // Rows occupied outside ChatInterface (1-row tab bar + status bar +
   // optional picker/form boxes). ChatInterface subtracts this from the
   // terminal height to budget message lines, so the whole frame never
@@ -181,6 +199,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     config,
     llmFactory,
     platform,
+    askUser,
   });
 
   // Ref mirror of `messages` so handleSendMessage (useCallback without
@@ -495,6 +514,21 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     if (providerForm && key.escape) {
       setProviderForm(null);
       setStatusMessage('Cancelled');
+      return;
+    }
+    if (askPrompt) {
+      if (key.escape) {
+        resolveAsk(null);
+      } else if (key.upArrow) {
+        setAskPrompt((a) => (a ? { ...a, index: (a.index - 1 + a.options.length) % a.options.length } : a));
+      } else if (key.downArrow) {
+        setAskPrompt((a) => (a ? { ...a, index: (a.index + 1) % a.options.length } : a));
+      } else if (key.return) {
+        resolveAsk(askPrompt.options[askPrompt.index] ?? null);
+      } else if (/^[1-9]$/.test(input)) {
+        const n = Number(input) - 1;
+        if (n >= 0 && n < askPrompt.options.length) resolveAsk(askPrompt.options[n]);
+      }
       return;
     }
     if (picker) {
@@ -1200,6 +1234,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           onToggleActivity={() => setActivityExpanded((v) => !v)}
           tabRects={tabRects}
           onTapSession={switchSession}
+          askPrompt={askPrompt}
+          onAskPick={(i) => { if (askPrompt) resolveAsk(askPrompt.options[i] ?? null); }}
+          onAskAnswer={(text) => resolveAsk(text || null)}
           pickerActive={!!picker}
           messages={messages}
           onSendMessage={handleSendMessage}

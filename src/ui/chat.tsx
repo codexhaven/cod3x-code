@@ -38,6 +38,12 @@ interface ChatInterfaceProps {
   tabRects?: { start: number; end: number }[];
   /** Switch session by tab tap (touch terminals). */
   onTapSession?: (index: number) => void;
+  /** Pending ask_user clarification (question + options) while a turn waits. */
+  askPrompt?: { question: string; options: string[]; index: number } | null;
+  /** Pick an ask_user option by index (tap). */
+  onAskPick?: (index: number) => void;
+  /** Free-form typed answer to a pending ask_user question. */
+  onAskAnswer?: (text: string) => void;
 }
 
 /** Composer is always exactly this many content rows tall (plus borders),
@@ -225,6 +231,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   onToggleActivity,
   tabRects,
   onTapSession,
+  askPrompt,
+  onAskPick,
+  onAskAnswer: onAskAnswerProp,
 }) => {
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -252,6 +261,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   const escTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const processTokenRef = useRef<(raw: string, key: ParsedKey) => void>(() => {});
   const lastMouseYRef = useRef<number | null>(null);
+  const askPromptRef = useRef(askPrompt);
+  askPromptRef.current = askPrompt;
+  const onAskAnswerRef = useRef<((v: string) => void) | null>(null);
+  onAskAnswerRef.current = onAskAnswerProp || null;
   const { stdout } = useStdout();
   const { stdin } = useStdin();
   const termWidth = stdout?.columns ?? 80;
@@ -451,6 +464,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     setHistoryIndex(-1);
 
     const trimmed = value.trim();
+    // While ask_user is pending, typed text answers the question
+    // (digits handled by app-level keys; anything else is free-form).
+    if (askPromptRef.current && onAskAnswerRef.current) {
+      onAskAnswerRef.current(trimmed);
+      return;
+    }
     if (trimmed === '/') {
       inputRef.current = '/';
       cursorRef.current = 1;
@@ -503,6 +522,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         const belowChat = Math.max(0, (chromeRows ?? 4) - 1); // status/picker/form rows under chat
         const chatLastRow = termHeight - belowChat;
         const composerFirstRow = chatLastRow - INPUT_ROWS;
+        if (askPromptRef.current && onAskPick) {
+          // Options render at the workbench top, one row each.
+          const wbTop = composerFirstRow - WORKBENCH_ROWS;
+          const oi = ty - (wbTop + 1);
+          if (oi >= 0 && oi < askPromptRef.current.options.length) { onAskPick(oi); return; }
+        }
         if (ty >= composerFirstRow && ty < chatLastRow) {
           const row = rows[winStart + (ty - composerFirstRow)];
           if (row) {
@@ -725,6 +750,17 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // active; collapses away (0 rows) when idle so the transcript and
   // composer reclaim the space.
   const workbenchNodes: React.ReactNode[] = [];
+  if (askPrompt) {
+    workbenchNodes.push(<Text key="wq" bold color="#00D4AA">{fitText(`? ${askPrompt.question}`, Math.max(8, termWidth - 6))}</Text>);
+    askPrompt.options.forEach((opt, i) => {
+      workbenchNodes.push(
+        <Text key={`wo${i}`} color={i === askPrompt.index ? 'green' : 'gray'}>
+          {`${i === askPrompt.index ? '❯' : ' '} ${i + 1}. ${fitText(opt, Math.max(8, termWidth - 10))}`}
+        </Text>,
+      );
+    });
+    workbenchNodes.push(<Text key="wh" dimColor>Type a number, tap an option, or type your own answer · Esc dismiss</Text>);
+  }
   // Progress report feed: every lead-agent decision (▸) and tool/agent
   // result line from this turn, latest last — collapsed shows the last
   // 2, expanded (tap/Ctrl+O) shows 4. This is how the user follows

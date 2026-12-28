@@ -12,8 +12,10 @@ interface UseToolsOptions {
     config: Config;
     llmFactory: LLMProviderFactory;
     platform: PlatformInfo;
+    /** Interactive question prompt (ask_user tool). Optional: absent in non-interactive runs. */
+    askUser?: (question: string, options: string[]) => Promise<string | null>;
 }
-export declare function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform }: UseToolsOptions): {
+export declare function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform, askUser }: UseToolsOptions): {
     executeTool: (name: string, params: Record<string, unknown>) => Promise<ToolResult>;
     executingTools: string[];
 };

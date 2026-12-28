@@ -105,6 +105,24 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const [activityExpanded, setActivityExpanded] = useState(false);
     const [picker, setPicker] = useState(null);
     const [providerForm, setProviderForm] = useState(null);
+    // Interactive clarification (ask_user tool): question + options shown
+    // in the workbench area; user picks by tap/number, or types free-form.
+    const [askPrompt, setAskPrompt] = useState(null);
+    const askResolveRef = useRef(null);
+    const resolveAsk = (v) => {
+        const r = askResolveRef.current;
+        askResolveRef.current = null;
+        setAskPrompt(null);
+        r?.(v);
+    };
+    const askUser = useCallback((question, options) => {
+        return new Promise((resolve) => {
+            askResolveRef.current?.(null); // never leave a previous question hanging
+            askResolveRef.current = resolve;
+            setAskPrompt({ question, options, index: 0 });
+            setStatusMessage('Waiting for your choice…');
+        });
+    }, []);
     // Rows occupied outside ChatInterface (1-row tab bar + status bar +
     // optional picker/form boxes). ChatInterface subtracts this from the
     // terminal height to budget message lines, so the whole frame never
@@ -130,6 +148,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         config,
         llmFactory,
         platform,
+        askUser,
     });
     // Ref mirror of `messages` so handleSendMessage (useCallback without
     // dep array) can read the latest conversation when building swarm context.
@@ -464,6 +483,26 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         if (providerForm && key.escape) {
             setProviderForm(null);
             setStatusMessage('Cancelled');
+            return;
+        }
+        if (askPrompt) {
+            if (key.escape) {
+                resolveAsk(null);
+            }
+            else if (key.upArrow) {
+                setAskPrompt((a) => (a ? { ...a, index: (a.index - 1 + a.options.length) % a.options.length } : a));
+            }
+            else if (key.downArrow) {
+                setAskPrompt((a) => (a ? { ...a, index: (a.index + 1) % a.options.length } : a));
+            }
+            else if (key.return) {
+                resolveAsk(askPrompt.options[askPrompt.index] ?? null);
+            }
+            else if (/^[1-9]$/.test(input)) {
+                const n = Number(input) - 1;
+                if (n >= 0 && n < askPrompt.options.length)
+                    resolveAsk(askPrompt.options[n]);
+            }
             return;
         }
         if (picker) {
@@ -1128,7 +1167,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         ? { ...s, provider: config.ai.provider, model: config.ai.model || '' }
         : s);
     const tabRects = computeTabRects(displayTabs, termWidth);
-    return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
+    return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, askPrompt: askPrompt, onAskPick: (i) => { if (askPrompt)
+                        resolveAsk(askPrompt.options[i] ?? null); }, onAskAnswer: (text) => resolveAsk(text || null), pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when
                         // possible (the old fixed "-4" offset assumed a 10-item window

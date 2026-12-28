@@ -36,6 +36,16 @@ interface ChatInterfaceProps {
     }[];
     /** Switch session by tab tap (touch terminals). */
     onTapSession?: (index: number) => void;
+    /** Pending ask_user clarification (question + options) while a turn waits. */
+    askPrompt?: {
+        question: string;
+        options: string[];
+        index: number;
+    } | null;
+    /** Pick an ask_user option by index (tap). */
+    onAskPick?: (index: number) => void;
+    /** Free-form typed answer to a pending ask_user question. */
+    onAskAnswer?: (text: string) => void;
 }
 /** Composer is always exactly this many content rows tall (plus borders),
  *  so typing more lines scrolls inside the box instead of growing it and
