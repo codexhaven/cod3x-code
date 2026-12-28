@@ -36,8 +36,6 @@ Cod3x Code is an **experimental** open-source coding assistant for the terminal,
 | API Server | **Headless `cod3x serve`** (terminal/API only) | No |
 | Cost | **Your endpoint's cost (free tiers/local models work)** | $20-200/month |
 
-> Rebuilding properly? See [AI-ENGINEERING-FROM-SCRATCH.md](AI-ENGINEERING-FROM-SCRATCH.md) — audit, target architecture, and migration order.
-
 ## Quick Start
 
 ### Installation
