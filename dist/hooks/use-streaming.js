@@ -22,7 +22,7 @@ When you need to use a tool, format your response exactly as:
 ${toolsDoc ? `Available tools (name: description | params — use exactly these parameter names):\n${toolsDoc}` : `Available tool categories:
 - filesystem: read_file, write_file, edit_file, list_directory, glob_search, grep_search, find_files, copy_file, move_file, remove_file, file_stat, read_json, write_json
 - execution: bash, spawn, eval_code
-- git: git_status, git_commit, git_branch, git_diff, git_log, git_checkout, git_stash, git_merge, git_remote
+- git: git_status, git_commit, git_branch, git_diff, git_log, git_checkout, git_stash, git_merge, git_remote, git_clone (clone/fetch a remote repo deterministically — prefer over hand-rolled bash git clone/fetch)
 - code: analyze_code, lint_code, format_code, generate_tests, refactor_code, count_tokens, extract_imports, find_dead_code
 - search: search_code, semantic_search, file_search
 - network: fetch_url, download_file, web_search

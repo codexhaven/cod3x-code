@@ -87,8 +87,11 @@ function enableAltScreen(): void {
   altScreenEnabled = true;
   // Enter alt screen + enable SGR mouse reporting (wheel/swipe scrolling)
   process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1002l\x1b[?1003l\x1b[?1006h\x1b[?2004h');
+  const disableMouse = () => { try { process.stdout.write('\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l'); } catch { /* ignore */ } };
+  process.on('SIGINT', () => { disableMouse(); process.exit(130); });
+  process.on('SIGTERM', () => { disableMouse(); process.exit(143); });
   process.on('exit', () => {
-    try { process.stdout.write('\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?1049l'); } catch { /* ignore */ }
+    try { process.stdout.write('\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1049l'); } catch { /* ignore */ }
   });
 }
 

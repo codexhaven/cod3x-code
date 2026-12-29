@@ -226,6 +226,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   isThinkingRef.current = isThinking;
   /** Original prompt of the turn currently running (for kill-resume). */
   const pendingPromptRef = useRef<string | undefined>(undefined);
+  /** Evidence entries of the in-flight turn (persisted for kill-resume). */
+  const pendingEvidenceRef = useRef<string[]>([]);
 
   // Unified action queue: while a turn is running, new prompts AND slash
   // commands WAIT here instead of interrupting the live process (the
@@ -290,8 +292,14 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       cur.provider = config.ai.provider as string;
       cur.model = config.ai.model || '';
       cur.messages = [...messagesRef.current];
-      if (pendingPromptRef.current) cur.pendingPrompt = pendingPromptRef.current;
-      else delete cur.pendingPrompt;
+      if (pendingPromptRef.current) {
+        cur.pendingPrompt = pendingPromptRef.current;
+        if (pendingEvidenceRef.current.length) cur.pendingEvidence = [...pendingEvidenceRef.current];
+        else delete cur.pendingEvidence;
+      } else {
+        delete cur.pendingPrompt;
+        delete cur.pendingEvidence;
+      }
     }
     return list;
   };
@@ -410,7 +418,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     if (interrupted.length) {
       const names = interrupted.map((t) => t.label).join(', ');
       setTimeout(() => {
-        sendMessage(`Session restored after restart — ${names} had work in flight when Cod3x was killed. Type "continue" on that tab to resume "${(interrupted[0].pendingPrompt || '').slice(0, 80)}" from where it stopped.`, 'system');
+        sendMessage(`Session restored after restart — ${names} had work in flight when Cod3x was killed (${(interrupted[0].pendingEvidence || []).length} tool result(s) preserved). Type "continue" on that tab to resume "${(interrupted[0].pendingPrompt || '').slice(0, 80)}" from where it stopped — with its evidence, not from scratch.`, 'system');
       }, 50);
       setStatusMessage(`Restored ${tabs.length - 1} session tab(s) + new — ${names} interrupted`);
     } else {
@@ -737,12 +745,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       }
       // Restored-tab resume: typing continue on a tab whose turn was
       // killed re-runs its original prompt with the restored history.
+      let resumedEvidence: string[] = [];
       if (/^continue$/i.test(content.trim())) {
         const curTab = sessionsRef.current[activeSessionRef.current];
         if (curTab?.pendingPrompt) {
+          const restoredEvidence = curTab.pendingEvidence ? [...curTab.pendingEvidence] : [];
           content = curTab.pendingPrompt;
           delete curTab.pendingPrompt;
-          setSessions((prev) => prev.map((x, i) => (i === activeSessionRef.current ? { ...x, pendingPrompt: undefined, interrupted: false } : x)));
+          delete curTab.pendingEvidence;
+          resumedEvidence = restoredEvidence;
+          setSessions((prev) => prev.map((x, i) => (i === activeSessionRef.current ? { ...x, pendingPrompt: undefined, pendingEvidence: undefined, interrupted: false } : x)));
         }
       }
       if (isThinkingRef.current) {
@@ -751,6 +763,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         return;
       }
       pendingPromptRef.current = content;
+      pendingEvidenceRef.current = resumedEvidence;
       persistTabs();
       setIsThinking(true);
       setStatusMessage('Thinking...');
@@ -830,7 +843,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           const needsMap = promptNeedsMap(enhancedContent);
           let mapSeen = false;
           let mapDemanded = false;
-          const turnEvidence: string[] = [];
+          const turnEvidence: string[] = [...resumedEvidence];
           const objectiveAnchor = `ORIGINAL OBJECTIVE (locked for this turn — every step below serves this; tool results are evidence for it, never a new topic):\n${enhancedContent.slice(0, 2500)}`;
           const buildContinuation = (base: string, resultBlock: string, instruction: string) =>
             `${objectiveAnchor}\n\n${base}\n${resultBlock}\n${instruction}`;
@@ -1009,6 +1022,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               const combined = [outText, errText && errText !== outText ? `STDERR: ${errText}` : '']
                 .filter(Boolean).join('\n') || 'Done';
               turnEvidence.push(`${toolName}: ${combined.slice(0, 1200)}`);
+              pendingEvidenceRef.current = turnEvidence.slice(-12);
+              persistTabs();
               if (result.success) executedSigs.set(sig, combined.slice(0, 800));
               const streak = result.success ? 0 : (failStreak[toolName] = (failStreak[toolName] || 0) + 1);
               if (result.success) failStreak[toolName] = 0;
@@ -1080,6 +1095,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         addStep('error', 'Message processing failed', { error: errorMsg });
       } finally {
         pendingPromptRef.current = undefined;
+        pendingEvidenceRef.current = [];
         persistTabs();
         setIsThinking(false);
         setStreamingText('');

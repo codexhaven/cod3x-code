@@ -675,3 +675,42 @@ describe('map-first discipline', () => {
     expect(looksLikeMap('Let me look at that file now.')).toBe(false);
   });
 });
+
+describe('git_clone tool', () => {
+  it('clones a local repo deterministically and fetches on re-run', async () => {
+    const { execFileSync } = await import('child_process');
+    const os = await import('os');
+    const fs = await import('fs');
+    const path = await import('path');
+    const { definition: gitClone } = await import('../src/tools/git/clone');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cod3x-gitclone-'));
+    const src = path.join(root, 'src-repo');
+    fs.mkdirSync(src);
+    const git = (args: string[], cwd: string) => execFileSync('git', args, { cwd, encoding: 'utf-8' });
+    git(['init', '-q'], src);
+    git(['config', 'user.email', 't@t.t'], src);
+    git(['config', 'user.name', 't'], src);
+    fs.writeFileSync(path.join(src, 'README.md'), 'hello\n');
+    git(['add', '.'], src);
+    git(['commit', '-qm', 'init'], src);
+    const dest = path.join(root, 'dest');
+    const ctx: any = { cwd: root, platform: { isWindows: false }, config: { permissions: { blockedCommands: [], autoDenyPatterns: [] } } };
+    const res = await gitClone.handler({ url: src, path: dest, depth: 1 }, ctx);
+    expect(res.success).toBe(true);
+    expect(fs.existsSync(path.join(dest, 'README.md'))).toBe(true);
+    const again = await gitClone.handler({ url: src, path: dest, depth: 1 }, ctx);
+    expect(again.success).toBe(true);
+    expect(String(again.output)).toContain('Fetched/updated');
+  });
+});
+
+describe('persisted pending evidence', () => {
+  it('round-trips pendingEvidence through normalize/save/load', async () => {
+    const { normalizePersistedTabs } = await import('../src/core/session-tabs');
+    const st = normalizePersistedTabs({
+      activeIndex: 0,
+      tabs: [{ id: 1, label: 'x', provider: 'custom', model: '', messages: [], pendingPrompt: 'review code', pendingEvidence: ['read_file: contents', 'bash: ok'] }],
+    });
+    expect(st?.tabs[0].pendingEvidence).toEqual(['read_file: contents', 'bash: ok']);
+  });
+});

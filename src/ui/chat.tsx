@@ -200,8 +200,15 @@ function tokenizeChunkInternal(text: string, inPaste: boolean): { tokens: { raw:
     if (code < 0x20) { tokens.push({ raw: String.fromCharCode(code + 96), key: { ctrl: true } }); i++; continue; }
     // Mouse-event residue: fragments of split SGR sequences that lost
     // their ESC prefix (e.g. '65;43;14M') must NEVER become draft text.
-    // A run that is only digits/semicolons ending in M/m is dropped.
-    if (/^[0-9;]+[Mm]$/.test(text.slice(i))) { tokens.push({ raw: text.slice(i), key: { mouse: true, mouseButton: 999 } }); i = text.length; continue; }
+    // Drop ANY digits/; run ending in M/m at the current position —
+    // including fused bursts ('...43M64;52;43M...') where the residue
+    // does not run to end-of-chunk.
+    const residue = text.slice(i).match(/^(?:\[?<)?[0-9]+(?:;[0-9]+)*[Mm]/);
+    if (residue && /\d/.test(residue[0])) {
+      tokens.push({ raw: residue[0], key: { mouse: true, mouseButton: 999 } });
+      i += residue[0].length;
+      continue;
+    }
     // Printable run until the next control/escape byte (paste = one insert).
     let j = i + 1;
     while (j < text.length) {

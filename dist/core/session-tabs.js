@@ -15,6 +15,8 @@ import os from 'os';
 const MAX_MESSAGES = 400;
 const MAX_CONTENT = 12000;
 const MAX_PENDING = 4000;
+const MAX_EVIDENCE = 12;
+const MAX_EVIDENCE_EACH = 1200;
 export function sessionsFilePath() {
     const dataHome = process.env.COD3X_HOME || path.join(os.homedir(), '.cod3x');
     return path.join(dataHome, 'sessions.json');
@@ -55,6 +57,9 @@ export function normalizePersistedTabs(raw) {
             ...(typeof t.pendingPrompt === 'string' && t.pendingPrompt.trim()
                 ? { pendingPrompt: String(t.pendingPrompt).slice(0, MAX_PENDING) }
                 : {}),
+            ...(Array.isArray(t.pendingEvidence)
+                ? { pendingEvidence: t.pendingEvidence.slice(-MAX_EVIDENCE).map((e) => String(e).slice(0, MAX_EVIDENCE_EACH)).filter((e) => e.trim()) }
+                : {}),
             ...(t.interrupted === true ? { interrupted: true } : {}),
             ...(t.disposable === true ? { disposable: true } : {}),
             ...(typeof t.updatedAt === 'string' ? { updatedAt: String(t.updatedAt) } : {}),
@@ -92,6 +97,9 @@ export async function savePersistedTabs(state, file = sessionsFilePath()) {
             ...t,
             messages: sanitizeMessages(t.messages),
             ...(t.pendingPrompt ? { pendingPrompt: t.pendingPrompt.slice(0, MAX_PENDING) } : {}),
+            ...(t.pendingEvidence?.length
+                ? { pendingEvidence: t.pendingEvidence.slice(-MAX_EVIDENCE).map((e) => String(e).slice(0, MAX_EVIDENCE_EACH)) }
+                : {}),
         })),
         updatedAt: new Date().toISOString(),
     };

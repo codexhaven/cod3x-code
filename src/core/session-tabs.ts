@@ -25,6 +25,8 @@ export interface PersistedSessionTab {
   disposable?: boolean;
   /** Original user prompt of the turn that was running when killed. */
   pendingPrompt?: string;
+  /** Evidence gathered by that in-flight turn (survives kill/restart). */
+  pendingEvidence?: string[];
   interrupted?: boolean;
   updatedAt?: string;
 }
@@ -39,6 +41,8 @@ export interface PersistedTabsState {
 const MAX_MESSAGES = 400;
 const MAX_CONTENT = 12000;
 const MAX_PENDING = 4000;
+const MAX_EVIDENCE = 12;
+const MAX_EVIDENCE_EACH = 1200;
 
 export function sessionsFilePath(): string {
   const dataHome = process.env.COD3X_HOME || path.join(os.homedir(), '.cod3x');
@@ -75,6 +79,9 @@ export function normalizePersistedTabs(raw: any): PersistedTabsState | null {
       messages: sanitizeMessages((t as any).messages),
       ...(typeof (t as any).pendingPrompt === 'string' && (t as any).pendingPrompt.trim()
         ? { pendingPrompt: String((t as any).pendingPrompt).slice(0, MAX_PENDING) }
+        : {}),
+      ...(Array.isArray((t as any).pendingEvidence)
+        ? { pendingEvidence: (t as any).pendingEvidence.slice(-MAX_EVIDENCE).map((e: unknown) => String(e).slice(0, MAX_EVIDENCE_EACH)).filter((e: string) => e.trim()) }
         : {}),
       ...((t as any).interrupted === true ? { interrupted: true } : {}),
       ...((t as any).disposable === true ? { disposable: true } : {}),
@@ -116,6 +123,9 @@ export async function savePersistedTabs(
       ...t,
       messages: sanitizeMessages(t.messages),
       ...(t.pendingPrompt ? { pendingPrompt: t.pendingPrompt.slice(0, MAX_PENDING) } : {}),
+      ...(t.pendingEvidence?.length
+        ? { pendingEvidence: t.pendingEvidence.slice(-MAX_EVIDENCE).map((e) => String(e).slice(0, MAX_EVIDENCE_EACH)) }
+        : {}),
     })),
     updatedAt: new Date().toISOString(),
   };

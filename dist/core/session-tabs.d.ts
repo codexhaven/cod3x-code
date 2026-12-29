@@ -19,6 +19,8 @@ export interface PersistedSessionTab {
     disposable?: boolean;
     /** Original user prompt of the turn that was running when killed. */
     pendingPrompt?: string;
+    /** Evidence gathered by that in-flight turn (survives kill/restart). */
+    pendingEvidence?: string[];
     interrupted?: boolean;
     updatedAt?: string;
 }

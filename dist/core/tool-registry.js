@@ -38,6 +38,7 @@ import * as gitCheckout from '../tools/git/checkout.js';
 import * as gitStash from '../tools/git/stash.js';
 import * as gitMerge from '../tools/git/merge.js';
 import * as gitRemote from '../tools/git/remote.js';
+import * as gitClone from '../tools/git/clone.js';
 // ─── Code Analysis Tools (8) ───
 import * as analyzeCode from '../tools/code/analysis.js';
 import * as lintCode from '../tools/code/lint.js';
@@ -325,7 +326,7 @@ export class ToolRegistry {
         this.register(bash.definition);
         this.register(spawn.definition);
         this.register(evalCode.definition);
-        // Git (9)
+        // Git (10)
         this.register(gitStatus.definition);
         this.register(gitCommit.definition);
         this.register(gitBranch.definition);
@@ -335,6 +336,7 @@ export class ToolRegistry {
         this.register(gitStash.definition);
         this.register(gitMerge.definition);
         this.register(gitRemote.definition);
+        this.register(gitClone.definition);
         // Code Analysis (8)
         this.register(analyzeCode.definition);
         this.register(lintCode.definition);
