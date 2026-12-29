@@ -246,9 +246,9 @@ describe('obscura_fetch tool', () => {
 });
 
 describe('session tabs (unified chat/swarm)', () => {
-  it('caps session tabs at 3', async () => {
-    const { MAX_SESSION_TABS } = await import('../src/ui/tabs');
-    expect(MAX_SESSION_TABS).toBe(3);
+  it('session tabs are unlimited (no cap exported)', async () => {
+    const tabs = await import('../src/ui/tabs');
+    expect((tabs as any).MAX_SESSION_TABS).toBeUndefined();
   });
 
   it('discovers /newtab via the new alias', () => {
@@ -587,5 +587,64 @@ describe('truncated tool-call salvage', () => {
     const truncated = '<cod3x-tool>read_file</cod3x-tool><cod3x-params>{"path": "src/main.tsx", "lim';
     const call = extractFirstToolCall(truncated);
     expect(JSON.parse(call!.paramsJson)).toEqual({ path: 'src/main.tsx' });
+  });
+});
+
+describe('persisted session tabs', () => {
+  it('round-trips tabs with pending prompts through save/load', async () => {
+    const os = await import('os');
+    const fs = await import('fs');
+    const path = await import('path');
+    const { savePersistedTabs, loadPersistedTabsSync, normalizePersistedTabs } = await import('../src/core/session-tabs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cod3x-tabs-'));
+    const file = path.join(dir, 'sessions.json');
+    await savePersistedTabs({
+      activeIndex: 1,
+      tabs: [
+        { id: 1, label: 'review code', provider: 'nvidia', model: 'm1', messages: [{ role: 'user', content: 'hi' }] },
+        { id: 2, label: 'S2', provider: 'custom', model: '', messages: [], pendingPrompt: 'review your own code', interrupted: true },
+      ],
+    }, file);
+    const loaded = loadPersistedTabsSync(file);
+    expect(loaded?.activeIndex).toBe(1);
+    expect(loaded?.tabs).toHaveLength(2);
+    expect(loaded?.tabs[1].pendingPrompt).toBe('review your own code');
+    expect(loaded?.tabs[1].interrupted).toBe(true);
+  });
+
+  it('normalizes corrupt/oversized state defensively', async () => {
+    const { normalizePersistedTabs } = await import('../src/core/session-tabs');
+    expect(normalizePersistedTabs(null)).toBeNull();
+    expect(normalizePersistedTabs({ tabs: [] })).toBeNull();
+    const many = normalizePersistedTabs({
+      activeIndex: 99,
+      tabs: [1, 2, 3, 4].map((id) => ({ id, label: `S${id}`, provider: 'custom', model: '', messages: [{ role: 'bogus', content: 'x' }, { role: 'user', content: 'ok' }] })),
+    });
+    expect(many?.tabs).toHaveLength(4);
+    expect(many?.activeIndex).toBe(3);
+    expect(many?.tabs[0].messages).toEqual([{ role: 'user', content: 'ok' }]);
+  });
+});
+
+
+describe('unlimited tab window', () => {
+  it('windows around the active tab and maps rects to absolute indices', async () => {
+    const { tabWindow, computeTabRects } = await import('../src/ui/tabs');
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, label: `tab-${i + 1}` }));
+    const win = tabWindow(many, 10, 72);
+    expect(win.start).toBeLessThanOrEqual(10);
+    expect(win.end).toBeGreaterThan(10);
+    expect(win.end - win.start).toBeLessThan(12);
+    const rects = computeTabRects(many, 72, 10);
+    expect(rects.length).toBe(win.end - win.start);
+    expect(rects.map((r: any) => r.index)).toEqual(Array.from({ length: win.end - win.start }, (_, k) => win.start + k));
+    const activeRect = rects.find((r: any) => r.index === 10);
+    expect(activeRect).toBeTruthy();
+  });
+
+  it('shows every tab when they fit', async () => {
+    const { tabWindow } = await import('../src/ui/tabs');
+    const two = [{ id: 1, label: 'S1' }, { id: 2, label: 'S2' }];
+    expect(tabWindow(two, 0, 72)).toEqual({ start: 0, end: 2 });
   });
 });

@@ -33,6 +33,7 @@ interface ChatInterfaceProps {
     tabRects?: {
         start: number;
         end: number;
+        index?: number;
     }[];
     /** Switch session by tab tap (touch terminals). */
     onTapSession?: (index: number) => void;

@@ -1,8 +1,4 @@
 import React from 'react';
-/** Maximum number of session tabs (Chat and Swarm are unified — swarm
- *  runs per-message inside a session; each tab is a fully independent
- *  session with its own conversation and provider/model). */
-export declare const MAX_SESSION_TABS = 3;
 export interface SessionTabInfo {
     id: number;
     label: string;
@@ -20,17 +16,29 @@ export declare function sessionLabelFromPrompt(text: string): string;
 /** Label width cap by terminal width (keeps the tab bar on one row). */
 export declare function tabLabelMax(width: number): number;
 /**
- * 1-based screen-column rects of each rendered tab (same layout math as
- * the Tabs component: 1-col left padding, 2-col separators, labels
- * fitText-capped, model suffix only on wide terminals). Used for tap
- * hit-testing on touch terminals (Termux forwards touches as mouse).
+ * Tabs are unlimited, so the one-row bar shows a window that always
+ * includes the active tab. Returns the [start, end) range to render.
+ * Guarantees start <= active < end (when tabs exist); the window is
+ * sized so the range fits `width` columns including separators.
  */
-export declare function computeTabRects(tabs: SessionTabInfo[], width: number): {
+export declare function tabWindow(tabs: SessionTabInfo[], activeIndex: number, width: number): {
     start: number;
     end: number;
+};
+/**
+ * 1-based screen-column rects of each VISIBLE tab (same layout math as
+ * the Tabs component: 1-col left padding, 2-col separators, labels
+ * fitText-capped, model suffix only on wide terminals, windowed to the
+ * active tab when tabs overflow). Used for tap hit-testing — indices
+ * are absolute session indices, so taps map through the window.
+ */
+export declare function computeTabRects(tabs: SessionTabInfo[], width: number, activeIndex?: number): {
+    start: number;
+    end: number;
+    index: number;
 }[];
 interface TabsProps {
-    /** Session tabs to render (max MAX_SESSION_TABS). */
+    /** Session tabs to render (unlimited; windowed around the active tab). */
     tabs: SessionTabInfo[];
     /** Index of the active session tab. */
     activeIndex: number;
@@ -40,7 +48,7 @@ interface TabsProps {
     width: number;
 }
 /**
- * One-row session tab bar. Left: session tabs (Alt+1..3 switches; each
+ * One-row session bar. Left: session tabs (Alt+1..9 or tap switches; each
  * session carries its own messages + provider/model). Right (wide
  * terminals only): active session's model · provider.
  */

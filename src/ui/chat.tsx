@@ -35,7 +35,7 @@ interface ChatInterfaceProps {
   /** Toggle masked-step details (tap on the '+ N commands' line). */
   onToggleActivity?: () => void;
   /** Tap hit-rects (1-based columns) for session tabs on the top row. */
-  tabRects?: { start: number; end: number }[];
+  tabRects?: { start: number; end: number; index?: number }[];
   /** Switch session by tab tap (touch terminals). */
   onTapSession?: (index: number) => void;
   /** Pending ask_user clarification (question + options) while a turn waits. */
@@ -577,8 +577,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         const tx = key.mouseX || 0;
         const ty = key.mouseY || 0;
         if (ty === 1 && tabRects && onTapSession) {
-          const hit = tabRects.findIndex((r) => tx >= r.start && tx <= r.end);
-          if (hit >= 0) { onTapSession(hit); return; }
+          const hitRect = tabRects.find((r) => tx >= r.start && tx <= r.end);
+          if (hitRect) { onTapSession(hitRect.index ?? tabRects.indexOf(hitRect)); return; }
         }
         // Composer rows are anchored above the hint line (last chat row).
         const belowChat = Math.max(0, (chromeRows ?? 4) - 1); // status/picker/form rows under chat

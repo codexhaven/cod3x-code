@@ -13,7 +13,7 @@ import { Box, Text, useInput, useApp, useStdout } from 'ink';
 import { ChatInterface, inputRowsForHeight } from '../ui/chat.js';
 import { filterCommands, SLASH_COMMANDS } from '../ui/slash-commands.js';
 import { StatusBar } from '../ui/status-bar.js';
-import { Tabs, MAX_SESSION_TABS, sessionLabelFromPrompt, computeTabRects } from '../ui/tabs.js';
+import { Tabs, sessionLabelFromPrompt, computeTabRects } from '../ui/tabs.js';
 import { fitText } from '../ui/header-utils.js';
 import { useConversation } from '../hooks/use-conversation.js';
 import { useTools } from '../hooks/use-tools.js';
@@ -23,6 +23,7 @@ import { installedSummary, toolRequirements } from '../tools/availability.js';
 import { mkdirSync } from 'fs';
 import { resolve as resolvePath } from 'path';
 import { extractFirstToolCall, stripToolCallMarkup } from '../utils/tool-call.js';
+import { loadPersistedTabsSync, savePersistedTabs } from './session-tabs.js';
 const THEMES = {
     codexhaven: { user: 'cyan', assistant: 'magenta', muted: 'gray', codexhaven: '#00D4AA', primary: '#00D4AA' },
     midnight: { user: 'blue', assistant: 'cyan', muted: 'gray', codexhaven: '#3b82f6', primary: '#3b82f6' },
@@ -100,7 +101,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     // 'chat' is the unified session conversation (swarm runs per-message
     // inside it); 'trail' overlays the debug trail in the same surface.
     const [mode, setMode] = useState('chat');
-    // Session tabs (max 3): each is a completely independent session with
+    // Session tabs (unlimited): each is a completely independent session with
     // its own conversation and provider/model. Switching a tab restores
     // that session's messages AND its model/provider.
     const [sessions, setSessions] = useState(() => [
@@ -174,6 +175,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     messagesRef.current = messages;
     const isThinkingRef = useRef(false);
     isThinkingRef.current = isThinking;
+    /** Original prompt of the turn currently running (for kill-resume). */
+    const pendingPromptRef = useRef(undefined);
     const actionQueueRef = useRef([]);
     const drainingRef = useRef(false);
     const handleSendMessageRef = useRef(async () => { });
@@ -246,6 +249,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             cur.provider = config.ai.provider;
             cur.model = config.ai.model || '';
             cur.messages = [...messagesRef.current];
+            if (pendingPromptRef.current)
+                cur.pendingPrompt = pendingPromptRef.current;
+            else
+                delete cur.pendingPrompt;
         }
         return list;
     };
@@ -254,8 +261,21 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setStatusMessage('Busy — wait for the current turn to finish before switching session');
             return;
         }
-        const list = snapshotSessions();
-        const target = list[idx];
+        // Disposable restart tab: switching away from it BEFORE any real use
+        // (no user messages, no pending prompt) makes it vanish.
+        const curTab = sessionsRef.current[activeSessionRef.current];
+        const dropDisposable = !!(curTab?.disposable &&
+            idx !== activeSessionRef.current &&
+            !(messagesRef.current || []).some((m) => m.role === 'user') &&
+            !pendingPromptRef.current);
+        let list = snapshotSessions();
+        if (dropDisposable) {
+            list = list.filter((_, i) => i !== activeSessionRef.current);
+            // idx was in pre-filter coordinates; shift if we removed before it.
+            if (idx > activeSessionRef.current)
+                idx -= 1;
+        }
+        let target = list[idx];
         if (!target)
             return;
         setSessions(list);
@@ -282,10 +302,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             return false;
         }
         const list = snapshotSessions();
-        if (list.length >= MAX_SESSION_TABS) {
-            sendMessage(`Maximum ${MAX_SESSION_TABS} session tabs already open (Alt+1..${MAX_SESSION_TABS} to switch). Close this app or /clear to start over.`, 'system');
-            return false;
-        }
+        // Unlimited tabs: a fresh tab made via /new is a real tab (never disposable).
         const id = Math.max(0, ...list.map((s) => s.id)) + 1;
         const fresh = { id, label: `S${id}`, provider: config.ai.provider, model: config.ai.model || '', messages: [] };
         list.push(fresh);
@@ -298,9 +315,78 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         setProviderForm(null);
         setMode('chat');
         setStatusMessage(`New session ${fresh.label}: ${fresh.model || fresh.provider}`);
-        sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Alt+1..3 switches sessions; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, 'system');
+        sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Tap a tab, Alt+1..9, or /sessions switches sessions; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, 'system');
         return true;
     };
+    // --- Persisted tabs: survive kills/restarts ---------------------------
+    // Save on every meaningful change (messages, tab switch/create, turn
+    // start/finish). Atomic tmp+rename inside savePersistedTabs means a
+    // SIGKILL mid-write keeps the last good state.
+    const persistTabs = useCallback(() => {
+        try {
+            const list = snapshotSessions();
+            void savePersistedTabs({ activeIndex: activeSessionRef.current, tabs: list }).catch(() => { });
+        }
+        catch { /* persistence is best-effort */ }
+    }, []);
+    useEffect(() => { persistTabs(); }, [messages, sessions, activeSessionIdx, persistTabs]);
+    // Restore resurfaced tabs once, before the user starts typing: tabs,
+    // labels, per-tab provider/model, conversations — and any tab whose
+    // turn was in flight when the process died gets an interrupted marker
+    // + a visible continuation notice (typed 'continue' resumes it).
+    const restoredRef = useRef(false);
+    useEffect(() => {
+        if (restoredRef.current)
+            return;
+        const saved = loadPersistedTabsSync();
+        if (!saved || !saved.tabs.length)
+            return; // only mark restored once real state is applied
+        if (messagesRef.current.length > 0) {
+            restoredRef.current = true;
+            return;
+        } // user already active — never clobber
+        restoredRef.current = true;
+        const first = saved.tabs[0];
+        if (saved.tabs.length === 1 && first.messages.length === 0 && !first.pendingPrompt)
+            return; // nothing to resurrect
+        const tabs = saved.tabs.map((t) => ({ ...t, messages: [...(t.messages || [])] }));
+        // Restart also opens ONE fresh tab alongside the resurfaced ones.
+        // It is disposable: switching back to an older tab before using it
+        // makes it vanish instead of accumulating an empty tab per restart.
+        const freshId = Math.max(0, ...tabs.map((t) => t.id)) + 1;
+        const fresh = {
+            id: freshId,
+            label: `S${freshId}`,
+            provider: config.ai.provider,
+            model: config.ai.model || '',
+            messages: [],
+            disposable: true,
+        };
+        tabs.push(fresh);
+        setSessions(tabs);
+        sessionsRef.current = tabs;
+        const idx = tabs.length - 1; // land on the fresh tab; old tabs resurface beside it
+        const target = tabs[idx];
+        try {
+            llmFactory.setPrimary(target.provider);
+        }
+        catch { /* keep current */ }
+        config.ai.model = target.model || '';
+        setActiveSessionIdx(idx);
+        activeSessionRef.current = idx;
+        loadMessages(target.messages || []);
+        const interrupted = tabs.filter((t) => t.pendingPrompt);
+        if (interrupted.length) {
+            const names = interrupted.map((t) => t.label).join(', ');
+            setTimeout(() => {
+                sendMessage(`Session restored after restart — ${names} had work in flight when Cod3x was killed. Type "continue" on that tab to resume "${(interrupted[0].pendingPrompt || '').slice(0, 80)}" from where it stopped.`, 'system');
+            }, 50);
+            setStatusMessage(`Restored ${tabs.length - 1} session tab(s) + new — ${names} interrupted`);
+        }
+        else {
+            setStatusMessage(`Restored ${tabs.length - 1} session tab(s) + new`);
+        }
+    }, []); // mount-only by design
     // Swarm/agent progress (from run_swarm/run_agent tool calls) posts into
     // the active session conversation for the whole app lifetime.
     useEffect(() => {
@@ -544,8 +630,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setStatusMessage('Cancelled');
             }
         }
-        // Alt+1..3 switches session tabs (each session: own messages + model)
-        if (key.meta && ['1', '2', '3'].includes(input)) {
+        // Alt+1..9 switches session tabs (each session: own messages + model)
+        if (key.meta && ['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(input)) {
             switchSession(Number(input) - 1);
             return;
         }
@@ -648,11 +734,23 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             resolveAsk(content.trim() || null);
             return;
         }
+        // Restored-tab resume: typing continue on a tab whose turn was
+        // killed re-runs its original prompt with the restored history.
+        if (/^continue$/i.test(content.trim())) {
+            const curTab = sessionsRef.current[activeSessionRef.current];
+            if (curTab?.pendingPrompt) {
+                content = curTab.pendingPrompt;
+                delete curTab.pendingPrompt;
+                setSessions((prev) => prev.map((x, i) => (i === activeSessionRef.current ? { ...x, pendingPrompt: undefined, interrupted: false } : x)));
+            }
+        }
         if (isThinkingRef.current) {
             actionQueueRef.current.push({ type: 'prompt', content });
             setStatusMessage(`Queued — runs after the current turn (${actionQueueRef.current.length} waiting)`);
             return;
         }
+        pendingPromptRef.current = content;
+        persistTabs();
         setIsThinking(true);
         setStatusMessage('Thinking...');
         addStep('llm_request', 'Processing user message', { input: content });
@@ -927,6 +1025,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             addStep('error', 'Message processing failed', { error: errorMsg });
         }
         finally {
+            pendingPromptRef.current = undefined;
+            persistTabs();
             setIsThinking(false);
             setStreamingText('');
             setActivityText('');
@@ -956,7 +1056,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             }
             case 'new':
             case 'newtab':
-                // Open a new session tab (max 3); /clear clears the current tab.
+                // Open a new session tab (unlimited); /clear clears the current tab.
                 newSessionTab();
                 break;
             case 'doctor': {
@@ -985,7 +1085,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     const msgCount = isActive ? messagesRef.current.length : (s.messages || []).length;
                     return `  ${isActive ? '▶' : ' '} ${s.label}: ${s.provider} · ${s.model || '(provider default)'} — ${msgCount} messages`;
                 });
-                sendMessage(`Session tabs (${list.length}/${MAX_SESSION_TABS}) — Alt+1..${MAX_SESSION_TABS} switches; each tab keeps its own conversation + model/provider:\n${lines.join('\n')}\n\n/new opens a new tab · /clear clears the current tab`, 'system');
+                sendMessage(`Session tabs (${list.length}, unlimited) — tap or Alt+1..9 switches; each tab keeps its own conversation + model/provider:\n${lines.join('\n')}\n\n/new opens a new tab · /clear clears the current tab`, 'system');
                 break;
             }
             case 'theme': {
@@ -1183,7 +1283,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setMode(mode === 'trail' ? 'chat' : 'trail');
                 break;
             case 'help':
-                sendMessage(`Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (max 3)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /settings       - Settings hub (model/provider/theme/temperature/doctor/status)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..3  - Switch session tabs (each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file`, 'system');
+                sendMessage(`Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (unlimited)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /settings       - Settings hub (model/provider/theme/temperature/doctor/status)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..9  - Switch session tabs (tap works too; unlimited tabs, each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file`, 'system');
                 break;
             default:
                 if (!command) {
@@ -1215,7 +1315,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const displayTabs = sessions.map((s, i) => i === activeSessionIdx
         ? { ...s, provider: config.ai.provider, model: config.ai.model || '' }
         : s);
-    const tabRects = computeTabRects(displayTabs, termWidth);
+    const tabRects = computeTabRects(displayTabs, termWidth, activeSessionIdx);
     return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, askPrompt: askPrompt, onAskPick: (i) => { if (askPrompt)
                         resolveAsk(askPrompt.options[i] ?? null); }, onAskAnswer: (text) => resolveAsk(text || null), pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
                         const winSize = pickerWin;

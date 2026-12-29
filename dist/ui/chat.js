@@ -597,9 +597,9 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 const tx = key.mouseX || 0;
                 const ty = key.mouseY || 0;
                 if (ty === 1 && tabRects && onTapSession) {
-                    const hit = tabRects.findIndex((r) => tx >= r.start && tx <= r.end);
-                    if (hit >= 0) {
-                        onTapSession(hit);
+                    const hitRect = tabRects.find((r) => tx >= r.start && tx <= r.end);
+                    if (hitRect) {
+                        onTapSession(hitRect.index ?? tabRects.indexOf(hitRect));
                         return;
                     }
                 }

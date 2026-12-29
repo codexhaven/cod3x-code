@@ -11,7 +11,7 @@
 
 ## Overview
 
-Cod3x Code is an **experimental** open-source coding assistant for the terminal, built primarily with AI assistance (Claude + Codex under human direction). It is **not production-ready** — expect rough edges, and please file issues when you find them. What it explores: a React Ink terminal UI with **66 tools** across **13 categories** (+2 agent-dispatch tools), **14 specialized agents** and multi-agent swarm orchestration the model invokes itself, Model Context Protocol (MCP) support, built-in web browsing/scraping (including an Obscura engine backend), debug trail tracking, per-session provider/model selection (up to 3 independent session tabs), and three-level configuration management — for **Termux (default), Linux, Windows, and macOS**.
+Cod3x Code is an **experimental** open-source coding assistant for the terminal, built primarily with AI assistance (Claude + Codex under human direction). It is **not production-ready** — expect rough edges, and please file issues when you find them. What it explores: a React Ink terminal UI with **66 tools** across **13 categories** (+2 agent-dispatch tools), **14 specialized agents** and multi-agent swarm orchestration the model invokes itself, Model Context Protocol (MCP) support, built-in web browsing/scraping (including an Obscura engine backend), debug trail tracking, per-session provider/model selection (unlimited independent session tabs, restored after restarts), and three-level configuration management — for **Termux (default), Linux, Windows, and macOS**.
 
 ![Cod3x terminal demo](demo.gif)
 
@@ -271,11 +271,15 @@ Just ask in chat; delegation is the model's choice, not a mode you manage.
 
 ## Sessions, Settings & Touch
 
-- **Session tabs (max 3)** replace the old Chat/Swarm/Trail/MCP tabs. Each
+- **Session tabs (unlimited)** replace the old Chat/Swarm/Trail/MCP tabs. Each
   session is fully independent — its own conversation **and** provider/model.
-  Tabs are named after their first prompt. Switch with Alt+1..3, by tapping
-  the tab (Termux forwards touches as mouse events), or open a new tab with
-  `/new` (max 3); `/clear` clears only the current tab.
+  Tabs are named after their first prompt. Switch by tapping the tab
+  (Termux forwards touches as mouse events) or Alt+1..9; the bar windows
+  around the active tab when many tabs overflow. Open tabs with `/new`
+  (unlimited); `/clear` clears only the current tab. Tabs persist across
+  kills/restarts (`~/.cod3x/sessions.json`): a restart resurfaces them plus
+  one fresh tab that vanishes unused if you switch back to an older one,
+  and a turn in flight when killed can be resumed by typing `continue`.
 - **`/settings`** (alias `/setting`) is the single settings hub: summary +
   panel with live values for model, provider, theme, temperature (Enter
   cycles presets), browser and trail toggles, sandbox on/off, diagnostics,
