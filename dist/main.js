@@ -78,7 +78,7 @@ function enableAltScreen() {
         return;
     altScreenEnabled = true;
     // Enter alt screen + enable SGR mouse reporting (wheel/swipe scrolling)
-    process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h\x1b[?2004h');
+    process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1002l\x1b[?1003l\x1b[?1006h\x1b[?2004h');
     process.on('exit', () => {
         try {
             process.stdout.write('\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?1049l');
@@ -203,11 +203,12 @@ program
         // No pre-render prints: anything written to stdout before Ink
         // mounts shifts the frame down and eats rows from the top.
         enableAltScreen();
-        render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
+        const ink = render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
             }, onPersistSandbox: (enabled, root) => {
                 void configLoader.saveSandbox(enabled, root).catch(() => { });
-            } }));
+            } }), { exitOnCtrlC: false });
+        void ink;
     }
     catch (error) {
         console.error(chalk.red('Fatal error:'), error);
@@ -378,9 +379,10 @@ program
         // No pre-render prints: anything written to stdout before Ink
         // mounts shifts the frame down and eats rows from the top.
         enableAltScreen();
-        render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
+        const ink = render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, onPersistAiSelection: () => {
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
-            } }));
+            } }), { exitOnCtrlC: false });
+        void ink;
     }
     catch (error) {
         console.error(chalk.red('Fatal error:'), error);

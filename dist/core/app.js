@@ -172,6 +172,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     // Ref mirror of `messages` so handleSendMessage (useCallback without
     // dep array) can read the latest conversation when building swarm context.
     const messagesRef = useRef([]);
+    const persistTabsRef = useRef(() => { });
     messagesRef.current = messages;
     const isThinkingRef = useRef(false);
     isThinkingRef.current = isThinking;
@@ -329,6 +330,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         }
         catch { /* persistence is best-effort */ }
     }, []);
+    persistTabsRef.current = persistTabs;
     useEffect(() => { persistTabs(); }, [messages, sessions, activeSessionIdx, persistTabs]);
     // Restore resurfaced tabs once, before the user starts typing: tabs,
     // labels, per-tab provider/model, conversations — and any tab whose
@@ -433,15 +435,26 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         logger,
     });
     // (Greeting banner removed: the tab bar + status bar carry the chrome.)
+    const exitingRef = useRef(false);
     const handleExit = useCallback(() => {
+        if (exitingRef.current)
+            return;
+        exitingRef.current = true;
+        try {
+            persistTabsRef.current();
+        }
+        catch { /* ignore */ }
         try {
             llmFactory.cancelAll();
         }
         catch { /* ignore */ }
-        exit();
-        // Guarantee termination even if a provider child/timer keeps the
-        // event loop alive after Ink unmounts.
-        setTimeout(() => process.exit(0), 800).unref();
+        try {
+            exit();
+        }
+        catch { /* ignore */ }
+        // Ink unmount restores raw mode; force-exit shortly after in case a
+        // provider child/timer keeps the loop alive.
+        setTimeout(() => process.exit(0), 500).unref();
     }, [exit, llmFactory]);
     const persistAiSelection = useCallback(() => {
         try {
@@ -635,8 +648,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             switchSession(Number(input) - 1);
             return;
         }
-        if (key.ctrl && input === 'c') {
+        if ((key.ctrl && input === 'c') || input === '\x03') {
             handleExit();
+            return;
         }
         if (key.ctrl && input === 'l') {
             clearMessages();

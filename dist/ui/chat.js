@@ -231,6 +231,14 @@ function tokenizeChunkInternal(text, inPaste) {
             i++;
             continue;
         }
+        // Mouse-event residue: fragments of split SGR sequences that lost
+        // their ESC prefix (e.g. '65;43;14M') must NEVER become draft text.
+        // A run that is only digits/semicolons ending in M/m is dropped.
+        if (/^[0-9;]+[Mm]$/.test(text.slice(i))) {
+            tokens.push({ raw: text.slice(i), key: { mouse: true, mouseButton: 999 } });
+            i = text.length;
+            continue;
+        }
         // Printable run until the next control/escape byte (paste = one insert).
         let j = i + 1;
         while (j < text.length) {
@@ -544,8 +552,8 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const processToken = (raw, key) => {
         if (pickerActive)
             return;
-        // Ctrl+C is handled by Ink/App (app.tsx useInput + handleExit), not
-        // here, to avoid double-exit from the raw stream also seeing it.
+        // Ctrl+C: consumed here as a control token (never inserted as text);
+        // the exit itself is owned by app.tsx's useInput (handleExit).
         const curInput = inputRef.current;
         const curCursor = cursorRef.current;
         const curSuggestions = filterCommands(curInput);
@@ -802,6 +810,8 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             }
             return;
         }
+        if (key.ctrl && raw === 'c')
+            return; // Ctrl+C owned by app exit handler
         if (raw && !key.ctrl && !key.meta && !raw.startsWith('\x1b') && !/[\u0000-\u001f\u007f]/.test(raw)) {
             insertText(raw);
         }

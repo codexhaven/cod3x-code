@@ -648,3 +648,15 @@ describe('unlimited tab window', () => {
     expect(tabWindow(two, 0, 72)).toEqual({ start: 0, end: 2 });
   });
 });
+
+describe('mouse residue filtering', () => {
+  it('drops split SGR mouse fragments so they never become draft text', async () => {
+    const { tokenizeChunk } = await import('../src/ui/chat');
+    const { tokens } = tokenizeChunk('65;43;14M');
+    expect(tokens).toHaveLength(1);
+    expect(tokens[0].key.mouse).toBe(true);
+    const plain = tokenizeChunk('hello');
+    expect(plain.tokens[0].key.mouse).toBeFalsy();
+    expect(plain.tokens[0].raw).toBe('hello');
+  });
+});

@@ -86,7 +86,7 @@ function enableAltScreen(): void {
   if (altScreenEnabled || !process.stdout.isTTY) return;
   altScreenEnabled = true;
   // Enter alt screen + enable SGR mouse reporting (wheel/swipe scrolling)
-  process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h\x1b[?2004h');
+  process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1002l\x1b[?1003l\x1b[?1006h\x1b[?2004h');
   process.on('exit', () => {
     try { process.stdout.write('\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?1049l'); } catch { /* ignore */ }
   });
@@ -216,7 +216,7 @@ program
       // mounts shifts the frame down and eats rows from the top.
 
       enableAltScreen();
-      render(
+      const ink = render(
         <Cod3xApp
           config={config}
           logger={logger}
@@ -234,8 +234,10 @@ program
           onPersistSandbox={(enabled, root) => {
             void configLoader.saveSandbox(enabled, root).catch(() => {});
           }}
-        />
+        />,
+        { exitOnCtrlC: false },
       );
+      void ink;
     } catch (error) {
       console.error(chalk.red('Fatal error:'), error);
       process.exit(1);
@@ -416,7 +418,7 @@ program
       // mounts shifts the frame down and eats rows from the top.
 
       enableAltScreen();
-      render(
+      const ink = render(
         <Cod3xApp
           config={config}
           logger={logger}
@@ -431,8 +433,10 @@ program
           onPersistAiSelection={() => {
             void configLoader.saveAiSelection(config.ai.provider as string, config.ai.model).catch(() => {});
           }}
-        />
+        />,
+        { exitOnCtrlC: false },
       );
+      void ink;
     } catch (error) {
       console.error(chalk.red('Fatal error:'), error);
       process.exit(1);
