@@ -660,3 +660,18 @@ describe('mouse residue filtering', () => {
     expect(plain.tokens[0].raw).toBe('hello');
   });
 });
+
+describe('map-first discipline', () => {
+  it('requires a map only for substantial prompts', async () => {
+    const { promptNeedsMap, looksLikeMap } = await import('../src/utils/tool-call');
+    expect(promptNeedsMap('hi')).toBe(false);
+    expect(promptNeedsMap('who are you')).toBe(false);
+    expect(promptNeedsMap('thanks')).toBe(false);
+    expect(promptNeedsMap('review your own code')).toBe(true);
+    expect(promptNeedsMap('summarize ~/palscity please')).toBe(true);
+    expect(promptNeedsMap('check src/ui and explain the tabs component. Then suggest a route.')).toBe(true);
+    expect(promptNeedsMap('x'.repeat(90))).toBe(true);
+    expect(looksLikeMap('Map:\n1. Locate cod3x-code under Home\n2. Inspect src/ui')).toBe(true);
+    expect(looksLikeMap('Let me look at that file now.')).toBe(false);
+  });
+});

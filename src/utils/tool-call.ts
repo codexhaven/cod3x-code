@@ -85,6 +85,32 @@ export function salvageTruncatedJson(fragment: string): string {
   }
 }
 
+/**
+ * MAP-FIRST discipline (shared by the lead loop and worker loops):
+ * before the FIRST tool call on a substantial prompt, the agent must
+ * post a visible reconnaissance map. A prompt counts as substantial
+ * when it likely needs evidence gathering (length, or study/review/
+ * research/summarize/build/fix/examine verbs). Trivial prompts
+ * (hi, thanks, who are you) never require a map.
+ */
+const SUBSTANTIAL_RE = /(review|research|summar|explain|examin|inspect|analy[sz]e|build|create|implement|refactor|debug|fix|study|evaluat|compare|investigat|audit|assess|describe|overview|report)/i;
+
+export function promptNeedsMap(prompt: string): boolean {
+  const t = (prompt || '').trim();
+  if (t.length >= 80) return true;
+  if (t.length >= 16 && SUBSTANTIAL_RE.test(t)) return true;
+  // Multi-sentence prompts almost always carry multiple sub-asks.
+  const sentences = t.split(/[.!?]+/).map((x) => x.trim()).filter(Boolean);
+  return sentences.length >= 2 && t.length >= 40;
+}
+
+/** Does this narration read as a map? (contains a plan/map/step marker) */
+export function looksLikeMap(narration: string): boolean {
+  const t = narration || '';
+  return /(^|\n)\s*(map|plan|recon|steps?|sub-?asks?|evidence|approach|sequence)\b/i.test(t)
+    || /(?:^|\n)\s*(?:1\.|-|•|\* )\s+\S+/.test(t) && /(?:first|then|next|finally|step)/i.test(t);
+}
+
 export function extractFirstToolCall(response: string): ExtractedToolCall | null {
   const m = response.match(TOOL_OPEN);
   if (!m || m.index === undefined) return null;

@@ -33,7 +33,7 @@ import { useTrail } from '@hooks/use-trail';
 import { installedSummary, toolRequirements } from '../tools/availability';
 import { mkdirSync } from 'fs';
 import { resolve as resolvePath } from 'path';
-import { extractFirstToolCall, stripToolCallMarkup } from '@utils/tool-call';
+import { extractFirstToolCall, stripToolCallMarkup, promptNeedsMap, looksLikeMap } from '@utils/tool-call';
 import { loadPersistedTabsSync, savePersistedTabs, type PersistedSessionTab } from './session-tabs';
 
 const THEMES: Record<string, Record<string, string>> = {
@@ -825,6 +825,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           const failStreak: Record<string, number> = {};
           let toolsUsed = 0;
           let scrutinized = false;
+          // MAP FIRST guard: substantial prompts must post a visible map
+          // before the first tool call (good soldiers map, then command).
+          const needsMap = promptNeedsMap(enhancedContent);
+          let mapSeen = false;
+          let mapDemanded = false;
           const turnEvidence: string[] = [];
           const objectiveAnchor = `ORIGINAL OBJECTIVE (locked for this turn — every step below serves this; tool results are evidence for it, never a new topic):\n${enhancedContent.slice(0, 2500)}`;
           const buildContinuation = (base: string, resultBlock: string, instruction: string) =>
@@ -865,6 +870,20 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 
             if (!toolCall || !toolCall.name) {
               const cleaned = stripToolMarkup(response).trim();
+              // MAP-ONLY REPLY: the model posted its reconnaissance map
+              // (as demanded, or on its own) with no tool call. Show it on
+              // the main stage and CONTINUE the loop — never serve the
+              // map as the final answer.
+              if (needsMap && !mapSeen && cleaned && looksLikeMap(cleaned)) {
+                mapSeen = true;
+                sendMessage(cleaned.slice(0, 1200), 'assistant');
+                currentPrompt = buildContinuation(
+                  cleaned.slice(0, 1200),
+                  '<map_ack>Map received. Now execute step 1 of your map: emit exactly ONE tool call for the first sub-ask. Keep following the map; check each result against it.</map_ack>',
+                  'Emit the first tool call from your map now.',
+                );
+                continue;
+              }
               // SCRUTINY PASS (super-agent check): the central model must
               // verify its draft against the ORIGINAL request + tool
               // evidence before serving — this is what stops drift
@@ -898,6 +917,25 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               } else {
                 finalResponse = !response.trim() ? '__EMPTY_RESPONSE__' : (cleaned || '__EMPTY_RESPONSE__');
                 break;
+              }
+            }
+            // MAP-FIRST GUARD: first tool call on a substantial prompt
+            // without a preceding visible map is refused (not executed);
+            // the model must post its map, then re-issue the call.
+            if (needsMap && !mapSeen && toolsUsed === 0) {
+              const preMap = stripToolMarkup(response).trim();
+              if (looksLikeMap(preMap)) {
+                mapSeen = true;
+              } else if (!mapDemanded) {
+                mapDemanded = true;
+                currentPrompt = buildContinuation(
+                  '',
+                  `<map_required>MAP FIRST: before any tool call on this substantial request, post your reconnaissance map on the main stage — (1) digest of the whole prompt sentence-by-sentence: exact subject/target and every sub-ask; (2) evidence each sub-ask needs; (3) which listed tools actually serve each (exact names/params; unavailable → closest available or honest gap); (4) the execution sequence. A good soldier maps, then commands. Output ONLY the map text now — no tool call in this response. After the map, in the NEXT response emit your first tool call.</map_required>`,
+                  'Post the map now.',
+                );
+                continue;
+              } else {
+                mapSeen = true; // demanded once already; don't loop forever
               }
             }
             toolsUsed++;
