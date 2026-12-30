@@ -18,7 +18,11 @@ export class PermissionManager {
                 return { granted: false, permanent: false, reason: 'Auto-denied' };
             }
         }
-        const response = { granted: true, permanent: false };
+        // No interactive prompt is wired here, so nothing may silently grant:
+        // deny by default. Grant only via auto-approve patterns above, or
+        // COD3X_LIMITLESS=1 (handled by the registry gate). This used to return
+        // granted:true unconditionally, making every approval check pass.
+        const response = { granted: false, permanent: false, reason: 'No approval granted (no auto-approve pattern matched)' };
         this.cache.set(key, response);
         return response;
     }

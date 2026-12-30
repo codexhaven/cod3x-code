@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
 
 export const definition: ToolDefinition = {
@@ -22,8 +22,22 @@ export const definition: ToolDefinition = {
     const max = (params.maxMatches as number) || 50;
 
     try {
-      const cmd = `grep -r -n ${caseFlag} -C ${ctx} --include="*.*" -m ${max} "${pattern}" "${searchPath}" 2>/dev/null || true`;
-      const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();
+      // execFileSync with an argv array — no shell, so a crafted pattern or
+      // path can never break out into command execution (this used to be an
+      // interpolated shell string in a requiresApproval:false tool).
+      const args = ['-r', '-n'];
+      if (caseFlag) args.push(caseFlag);
+      const ctxNum = Math.max(0, Math.floor(Number(ctx) || 0));
+      const maxNum = Math.max(1, Math.floor(Number(max) || 50));
+      args.push('-C', String(ctxNum), '--include=*.*', '-m', String(maxNum), '-e', String(pattern), '--', String(searchPath));
+      let output = '';
+      try {
+        output = execFileSync('grep', args, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();
+      } catch (e: any) {
+        // grep exits 1 on no matches — that is a result, not an error.
+        if (e && e.status === 1) output = (e.stdout || '').toString().trim();
+        else throw e;
+      }
       
       return {
         success: true,

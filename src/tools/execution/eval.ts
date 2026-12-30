@@ -15,8 +15,14 @@ export const definition: ToolDefinition = {
     const timeout = (params.timeout as number) || 5000;
     
     try {
-      const sandbox = { console, Math, Date, JSON, Array, Object, String, Number, Buffer, require };
-      const result = vm.runInNewContext(code, sandbox, { timeout, displayErrors: true });
+      // No require/process/Buffer/module in the sandbox: the previous
+      // version handed evaluated code the host `require`, i.e. unrestricted
+      // host access behind a gate that never fired. Fresh intrinsics only.
+      const sandbox = {
+        console,
+        Math, Date, JSON, Array, Object, String, Number, Boolean, RegExp, Map, Set, Promise,
+      };
+      const result = vm.runInNewContext(`"use strict";\n${code}`, sandbox, { timeout, displayErrors: true });
       
       const output = typeof result === 'object' ? JSON.stringify(result, null, 2) : String(result);
       return { success: true, output: `Result: ${output.slice(0, 5000)}`, data: { result } };

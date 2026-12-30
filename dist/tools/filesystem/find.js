@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'find_files',
     description: 'Find files by name, size, date, or content patterns',
@@ -13,16 +13,20 @@ export const definition = {
     ],
     handler: async (params, context) => {
         const searchPath = params.path || '.';
-        let cmd = `find "${searchPath}"`;
-        if (params.type)
-            cmd += ` -type ${params.type}`;
+        // execFileSync argv — no shell interpolation of user params.
+        const fsType = params.type === 'd' ? 'd' : 'f';
+        const args = [String(searchPath), '-type', fsType];
         if (params.name)
-            cmd += ` -name "${params.name}"`;
-        if (params.size)
-            cmd += ` -size ${params.size}`;
-        cmd += ' 2>/dev/null';
+            args.push('-name', String(params.name));
+        if (params.size) {
+            const size = String(params.size);
+            if (!/^[+-]?\d+[bckMw]$/.test(size)) {
+                return { success: false, output: '', error: `Invalid size filter "${size}" — use e.g. +1M, -100k, 5c` };
+            }
+            args.push('-size', size);
+        }
         try {
-            const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8' }).trim();
+            const output = execFileSync('find', args, { cwd: context.cwd, encoding: 'utf-8' }).trim();
             const files = output.split('\n').filter(Boolean);
             return {
                 success: true,

@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'search_code',
     description: 'Semantic code search with context and filtering',
@@ -14,9 +14,22 @@ export const definition = {
         const language = params.language;
         const limit = params.limit || 20;
         try {
-            const langFlag = language ? `--include="*.${language}"` : '';
-            const cmd = `grep -r -n ${langFlag} -C 2 --include="*.*" -m ${limit} "${query}" "${context.cwd}" 2>/dev/null || true`;
-            const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();
+            // execFileSync argv — query/language can no longer inject shell syntax.
+            const lim = Math.max(1, Math.floor(Number(limit) || 20));
+            const args = ['-r', '-n'];
+            if (language)
+                args.push(`--include=*.${String(language).replace(/[^A-Za-z0-9_+-]/g, '')}`);
+            args.push('-C', '2', '--include=*.*', '-m', String(lim), '-e', String(query), '--', context.cwd);
+            let output = '';
+            try {
+                output = execFileSync('grep', args, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();
+            }
+            catch (e) {
+                if (e && e.status === 1)
+                    output = (e.stdout || '').toString().trim();
+                else
+                    throw e;
+            }
             return {
                 success: true,
                 output: output || `No results for "${query}"`,

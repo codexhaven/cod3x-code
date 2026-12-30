@@ -34,8 +34,15 @@ const PORT = parseInt(process.argv[2] || process.env.COD3X_PORT || '9000', 10);
 // ─── Determine bind address ───
 const BIND_HOST = process.env.COD3X_BIND_ALL === '1' ? '0.0.0.0' : '127.0.0.1';
 
-// ─── Token auth for portable mode ───
+// ─── Token auth ───
+// Required in portable mode or whenever bound beyond loopback; loopback
+// dev keeps the zero-config default (any local process can still reach it,
+// so set COD3X_PORTABLE_TOKEN for anything you actually expose).
 const PORTABLE_TOKEN = process.env.COD3X_PORTABLE_TOKEN || null;
+if ((PORTABLE_TOKEN === null) && (process.env.COD3X_PORTABLE === '1' || BIND_HOST === '0.0.0.0')) {
+  console.error('Refusing to start: set COD3X_PORTABLE_TOKEN (token auth is required in portable mode / on non-loopback binds).');
+  process.exit(1);
+}
 
 // ─── State ───
 let cod3x = null;

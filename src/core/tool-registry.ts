@@ -304,16 +304,34 @@ export class ToolRegistry implements IToolRegistry {
       };
     }
 
-    // Check LIMITLESS mode for other tools that require approval
-    if (tool.requiresApproval && !this.context.permissions.check) {
+    // Approval gate for tools flagged requiresApproval (bash, spawn,
+    // eval_code, …). This used to test `!this.context.permissions.check` —
+    // a function reference, always truthy — so the gate never fired and
+    // those tools ran with no approval at all. Now it actually asks:
+    // COD3X_LIMITLESS=1 auto-approves; otherwise the interactive askUser
+    // prompt (when wired) decides, falling back to the permission check.
+    if (tool.requiresApproval) {
       const isLimitless = process.env.COD3X_LIMITLESS === '1';
       if (!isLimitless) {
-        await this.logPermission(name, false, 'requires-approval');
-        return {
-          success: false,
-          output: '',
-          error: `Tool ${name} requires approval. Run with COD3X_LIMITLESS=1 to auto-approve (use with caution).`,
-        };
+        let approved = false;
+        if (typeof this.context.askUser === 'function') {
+          const choice = await this.context.askUser(
+            `Run ${name}?`,
+            ['Allow once', 'Deny'],
+          ).catch(() => null);
+          approved = choice === 'Allow once';
+        } else {
+          approved = await this.context.permissions.check(name, { tool: name, params }).catch(() => false);
+        }
+        if (!approved) {
+          await this.logPermission(name, false, 'requires-approval');
+          return {
+            success: false,
+            output: '',
+            error: `Tool ${name} requires approval and was not approved. In interactive mode choose "Allow once" at the prompt; headless/agent runs need COD3X_LIMITLESS=1 or an auto-approve pattern.`,
+          };
+        }
+        await this.logPermission(name, true, 'requires-approval-granted');
       }
     }
 
