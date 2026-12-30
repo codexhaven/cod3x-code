@@ -32,6 +32,7 @@
       "@llm/*": ["./src/llm/*"],
       "@platform/*": ["./src/platform/*"],
       "@swarm/*": ["./src/swarm/*"],
+      "@extensions/*": ["./src/extensions/*"],
       "#core/*": ["./src/core/*"],
       "#tools/*": ["./src/tools/*"],
       "#commands/*": ["./src/commands/*"],
@@ -46,7 +47,8 @@
       "#context/*": ["./src/context/*"],
       "#llm/*": ["./src/llm/*"],
       "#platform/*": ["./src/platform/*"],
-      "#swarm/*": ["./src/swarm/*"]
+      "#swarm/*": ["./src/swarm/*"],
+      "#extensions/*": ["./src/extensions/*"]
     }
   },
   "include": ["src/**/*"],

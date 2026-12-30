@@ -75,6 +75,32 @@ export const doctorCommand = {
       checks.push({ name: 'Custom API', status: 'warn', message: `Bad COD3X_CUSTOM_BASE_URL: ${customBase}` });
     }
     
+    // Extensions: skills + plugins + MCP directory presence
+    try {
+      const { loadSkills } = await import('../extensions/skills');
+      const skills = await loadSkills(process.cwd(), []);
+      checks.push({ name: 'Skills', status: skills.length ? 'ok' : 'warn', message: skills.length ? `${skills.length} loaded (${skills.map((x) => x.name).join(', ')})` : 'none found — add ~/.cod3x/skills/<name>/SKILL.md' });
+    } catch (e: any) {
+      checks.push({ name: 'Skills', status: 'warn', message: `load failed: ${e.message}` });
+    }
+    try {
+      const { loadPlugins } = await import('../extensions/plugins');
+      const probe = { register: () => {}, get: () => undefined };
+      const plugins = await loadPlugins(process.cwd(), probe as any, [], () => {});
+      const toolCount = plugins.reduce((n, x) => n + x.tools.length, 0);
+      checks.push({ name: 'Plugins', status: plugins.length ? 'ok' : 'warn', message: plugins.length ? `${plugins.length} plugin(s), ${toolCount} tool(s)` : 'none found — add ~/.cod3x/plugins/<name>/plugin.json' });
+    } catch (e: any) {
+      checks.push({ name: 'Plugins', status: 'warn', message: `load failed: ${e.message}` });
+    }
+    try {
+      const { MCPManager } = await import('../mcp/manager');
+      const cfg: any = (globalThis as any).__cod3xMcpConfig || undefined;
+      void cfg;
+      checks.push({ name: 'MCP', status: 'ok', message: 'client ready — servers connect at startup (see /mcp)' });
+    } catch (e: any) {
+      checks.push({ name: 'MCP', status: 'warn', message: e.message });
+    }
+
     // .cod3xrc
     try {
       await fs.access('.cod3xrc');

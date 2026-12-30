@@ -110,6 +110,10 @@ interface Cod3xAppProps {
   onPersistAiSelection?: () => void;
   /** Persist sandbox on/off + root across restarts (best-effort). */
   onPersistSandbox?: (enabled: boolean, root: string) => void;
+  /** Loaded skills (for use_skill + catalog). */
+  skills?: any[];
+  skillsMap?: Record<string, { description: string; body: string; path: string }>;
+  skillsDoc?: string;
 }
 
 export const Cod3xApp: React.FC<Cod3xAppProps> = ({
@@ -125,6 +129,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   platform,
   onPersistAiSelection,
   onPersistSandbox,
+  skills,
+  skillsMap,
+  skillsDoc,
 }) => {
   const { exit } = useApp();
   const { stdout } = useStdout();
@@ -215,6 +222,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     llmFactory,
     platform,
     askUser,
+    skills: skillsMap,
   });
 
   // Ref mirror of `messages` so handleSendMessage (useCallback without
@@ -469,6 +477,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     llmFactory,
     toolsDoc,
     envDoc,
+    skillsDoc,
   });
 
   const { trail, addStep, isRecording } = useTrail({
@@ -1228,6 +1237,26 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             'system'
           );
           break;
+        case 'mcp': {
+          const statuses = (mcpManager as any).getStatuses?.() || [];
+          if (!statuses.length) {
+            sendMessage(`MCP: no servers configured. Add one in config (mcp.servers[]: {name, command, args} for stdio or {name, url} for HTTP), or: cod3x mcp add <name> <command-or-url>, then restart.`, 'system');
+          } else {
+            const lines = statuses.map((x: any) => `  ${x.name}: ${x.status} (${x.transport})${x.detail ? ` — ${x.detail}` : ''}${x.tools?.length ? ` tools: ${x.tools.join(', ')}` : ''}`);
+            sendMessage(`MCP servers:\n${lines.join('\n')}\n\nRemote tools appear in the central list as mcp__<server>__<tool>.`, 'system');
+          }
+          break;
+        }
+        case 'skills': {
+          const list = skills || [];
+          if (!list.length) {
+            sendMessage(`Skills: none loaded. Add ~/.cod3x/skills/<name>/SKILL.md or ./.cod3x/skills/<name>/SKILL.md (optional name/description front-matter), then restart. The lead loads one on demand with use_skill.`, 'system');
+          } else {
+            const lines = list.map((x: any) => `  • ${x.name} — ${x.description} [${x.source}]`);
+            sendMessage(`Skills (${list.length}):\n${lines.join('\n')}`, 'system');
+          }
+          break;
+        }
         case 'settings':
         case 'setting': {
           // Settings hub: /settings [model|provider|theme|doctor|status|temperature]
@@ -1336,7 +1365,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
           const sandboxLine = process.env.COD3X_SANDBOX_ROOT ? process.env.COD3X_SANDBOX_ROOT : 'NOT configured';
           sendMessage(
-            `Settings:\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}\n  Theme: ${(config as any)._themeName || 'codexhaven'}\n  Temperature: ${config.ai.temperature}\n  Sandbox: ${sandboxLine}\n  Browser: ${config.browser.enabled ? 'on' : 'off'} · Trail: ${config.debug.trailEnabled ? 'on' : 'off'}\n  Tools: ${toolRegistry.list().length} · Agents: ${agentOrchestrator.getAgents().length}\n  Sessions: ${snapshotSessions().map((x) => x.label).join(', ')}`,
+            `Settings:\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}\n  Theme: ${(config as any)._themeName || 'codexhaven'}\n  Temperature: ${config.ai.temperature}\n  Sandbox: ${sandboxLine}\n  Browser: ${config.browser.enabled ? 'on' : 'off'} · Trail: ${config.debug.trailEnabled ? 'on' : 'off'}\n  Tools: ${toolRegistry.list().length} · Agents: ${agentOrchestrator.getAgents().length}\n  Skills: ${(skills || []).length ? (skills || []).map((x: any) => x.name).join(', ') : 'none'} · MCP: ${((mcpManager as any).getStatuses?.() || []).map((x: any) => `${x.name}:${x.status}`).join(', ') || 'none'}\n  Sessions: ${snapshotSessions().map((x) => x.label).join(', ')}`,
             'system'
           );
           setPicker({

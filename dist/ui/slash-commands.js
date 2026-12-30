@@ -12,6 +12,8 @@ export const SLASH_COMMANDS = [
     { name: 'status', description: 'Show status' },
     { name: 'tools', description: 'List all tools' },
     { name: 'agents', description: 'List all agents' },
+    { name: 'mcp', description: 'Show MCP server status + tools' },
+    { name: 'skills', description: 'List loaded skills' },
     { name: 'trail', description: 'Toggle trail view' },
     { name: 'doctor', description: 'Run diagnostics' },
     { name: 'version', description: 'Show version info' },

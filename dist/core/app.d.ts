@@ -24,6 +24,14 @@ interface Cod3xAppProps {
     onPersistAiSelection?: () => void;
     /** Persist sandbox on/off + root across restarts (best-effort). */
     onPersistSandbox?: (enabled: boolean, root: string) => void;
+    /** Loaded skills (for use_skill + catalog). */
+    skills?: any[];
+    skillsMap?: Record<string, {
+        description: string;
+        body: string;
+        path: string;
+    }>;
+    skillsDoc?: string;
 }
 export declare const Cod3xApp: React.FC<Cod3xAppProps>;
 export default Cod3xApp;

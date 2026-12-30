@@ -158,6 +158,12 @@ export const defaultConfig: Config = {
     servers: [],
   },
 
+  extensions: {
+    skills: true,
+    plugins: true,
+    paths: [],
+  },
+
   hooks: {
     preTool: true,
     postTool: true,

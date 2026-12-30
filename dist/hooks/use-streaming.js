@@ -7,7 +7,7 @@
  * ═══════════════════════════════════════════════════════════════
  */
 import { useState, useCallback } from 'react';
-export function useStreaming({ config, logger, llmFactory, toolsDoc, envDoc }) {
+export function useStreaming({ config, logger, llmFactory, toolsDoc, envDoc, skillsDoc }) {
     const [isStreaming, setIsStreaming] = useState(false);
     const streamResponse = useCallback(async (prompt, history, onToken) => {
         setIsStreaming(true);
@@ -27,14 +27,15 @@ ${toolsDoc ? `Available tools (name: description | params — use exactly these 
 - search: search_code, semantic_search, file_search
 - network: fetch_url, download_file, web_search
 - browser: browse_page, scrape_content, screenshot_page, click_element, fill_form, obscura_fetch
-- ai: think, complex_prompt, multi_step, run_agent, run_swarm`}
+- ai: think, complex_prompt, multi_step, run_agent, run_swarm
+- extensions: use_skill, list_skills; mcp__<server>__<tool> and plugin tools appear in the live tool list when connected/loaded`}
 
 Example (write a file, then stop and wait for its result):
 <cod3x-tool>write_file</cod3x-tool>
 <cod3x-params>{"path": "notes.txt", "content": "hello"}</cod3x-params>
 
 After receiving tool results, provide a final answer without tool tags.
-${envDoc ? `\n${envDoc}\n` : ''}
+${skillsDoc ? `\n${skillsDoc}\n` : ''}${envDoc ? `\n${envDoc}\n` : ''}
 
 WORKING METHOD — act like a cook, not a librarian serving ready-made answers:
 0. MAP FIRST — GOOD SOLDIERS MAP BEFORE THEY MARCH: never rush from prompt to tool calls as if you already knew the answer. Before ANY tool call on a substantial request, POST A VISIBLE MAP (it appears on the main stage where the user follows you): (a) digest the whole prompt sentence-by-sentence — exact subject/target and every sub-ask; (b) what evidence each sub-ask needs; (c) which tools actually exist for it (exact names/params from the tool list — never invent; missing binary → closest available tool or honest gap, NEVER a fabricated result); (d) the sequence you will execute. Then command the troops step by step, checking each result against the map. Trivial prompts (greetings, identity, one-line facts you already know) skip the map and answer directly. If a <map_required> note appears, stop, post the map, and only then call the tool.
@@ -116,7 +117,7 @@ HARD RULES:
         finally {
             setIsStreaming(false);
         }
-    }, [config, logger, llmFactory, toolsDoc, envDoc]);
+    }, [config, logger, llmFactory, toolsDoc, envDoc, skillsDoc]);
     return { streamResponse, isStreaming };
 }
 export default useStreaming;

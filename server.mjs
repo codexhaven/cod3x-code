@@ -154,6 +154,18 @@ async function initCod3x() {
     // Central dispatch: agents + swarm join the same tool list.
     const { createAgentToolDefinitions } = await import('./dist/tools/ai/agents.js');
     for (const def of createAgentToolDefinitions(agentOrchestrator)) toolRegistry.register(def);
+    // Extensions: skills catalog + plugin tools + MCP servers (fail-soft).
+    const { bootExtensions } = await import('./dist/extensions/load.js');
+    const { MCPManager } = await import('./dist/mcp/manager.js');
+    const mcpManager = new MCPManager(config.mcp);
+    const extensions = await bootExtensions({
+      cwd: process.cwd(),
+      extensions: config.extensions,
+      mcpEnabled: config.mcp.enabled,
+      mcpManager,
+      toolRegistry,
+      log: (m) => console.log('  ' + m),
+    });
     await memory.load();
 
     cod3x = {
@@ -165,6 +177,8 @@ async function initCod3x() {
       agentOrchestrator,
       platform: platformInfo,
       configLoader,
+      mcpManager,
+      extensions,
     };
 
     console.log(`✅ Cod3x backend initialized`);

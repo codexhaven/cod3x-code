@@ -14,8 +14,14 @@ interface UseToolsOptions {
     platform: PlatformInfo;
     /** Interactive question prompt (ask_user tool). Optional: absent in non-interactive runs. */
     askUser?: (question: string, options: string[]) => Promise<string | null>;
+    /** Loaded skills map (name -> {description, body, path}) for use_skill. */
+    skills?: Record<string, {
+        description: string;
+        body: string;
+        path: string;
+    }>;
 }
-export declare function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform, askUser }: UseToolsOptions): {
+export declare function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform, askUser, skills }: UseToolsOptions): {
     executeTool: (name: string, params: Record<string, unknown>) => Promise<ToolResult>;
     executingTools: string[];
 };

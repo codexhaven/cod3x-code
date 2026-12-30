@@ -15,8 +15,10 @@ interface UseStreamingOptions {
     toolsDoc?: string;
     /** Real cwd/home/platform facts so the model stops guessing paths. */
     envDoc?: string;
+    /** Skills catalog (name + description lines); bodies load via use_skill. */
+    skillsDoc?: string;
 }
-export declare function useStreaming({ config, logger, llmFactory, toolsDoc, envDoc }: UseStreamingOptions): {
+export declare function useStreaming({ config, logger, llmFactory, toolsDoc, envDoc, skillsDoc }: UseStreamingOptions): {
     streamResponse: (prompt: string, history?: ChatMessage[], onToken?: (textSoFar: string) => void) => Promise<string>;
     isStreaming: boolean;
 };

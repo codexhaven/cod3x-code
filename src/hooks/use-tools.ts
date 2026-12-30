@@ -17,9 +17,11 @@ interface UseToolsOptions {
   platform: PlatformInfo;
   /** Interactive question prompt (ask_user tool). Optional: absent in non-interactive runs. */
   askUser?: (question: string, options: string[]) => Promise<string | null>;
+  /** Loaded skills map (name -> {description, body, path}) for use_skill. */
+  skills?: Record<string, { description: string; body: string; path: string }>;
 }
 
-export function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform, askUser }: UseToolsOptions) {
+export function useTools({ toolRegistry, permissions, logger, config, llmFactory, platform, askUser, skills }: UseToolsOptions) {
   const [executingTools, setExecutingTools] = useState<string[]>([]);
 
   const executeTool = useCallback(async (name: string, params: Record<string, unknown>): Promise<ToolResult> => {
@@ -38,6 +40,8 @@ export function useTools({ toolRegistry, permissions, logger, config, llmFactory
         platform,
         llm: llmFactory,
         askUser,
+        skills,
+        toolRegistry,
       };
 
       toolRegistry.setContext(context);
@@ -51,7 +55,7 @@ export function useTools({ toolRegistry, permissions, logger, config, llmFactory
     } finally {
       setExecutingTools((prev) => prev.filter((t) => t !== name));
     }
-  }, [toolRegistry, permissions, logger, config, llmFactory, platform, askUser]);
+  }, [toolRegistry, permissions, logger, config, llmFactory, platform, askUser, skills]);
 
   return { executeTool, executingTools };
 }

@@ -99,6 +99,7 @@ import * as think from '@tools/ai/think';
 import * as complexPrompt from '@tools/ai/complex-prompt';
 import * as multiStep from '@tools/ai/multi-step';
 import * as askUser from '@tools/ai/ask-user';
+import * as skillsMeta from '@tools/ai/skills-meta';
 
 // ─── Browser Tools (5) ───
 import * as browsePage from '@tools/browser/browse';
@@ -427,11 +428,13 @@ export class ToolRegistry implements IToolRegistry {
     this.register(projectDeps.definition);
     this.register(projectScripts.definition);
 
-    // AI (3)
+    // AI (3 + skills meta)
     this.register(think.definition);
     this.register(complexPrompt.definition);
     this.register(multiStep.definition);
     this.register(askUser.definition);
+    this.register(skillsMeta.useSkill);
+    this.register(skillsMeta.listSkills);
 
     // Browser (6)
     this.register(browsePage.definition);

@@ -99,7 +99,10 @@ export type ToolCategory =
   | 'browser'
   | 'debug'
   | 'ai'
-  | 'project';
+  | 'project'
+  | 'mcp'
+  | 'plugin'
+  | 'skill';
 
 export type ToolHandler = (params: Record<string, unknown>, context: ToolContext) => Promise<ToolResult>;
 
@@ -118,6 +121,10 @@ export interface ToolContext {
    * report blocked honestly).
    */
   askUser?: (question: string, options: string[]) => Promise<string | null>;
+  /** Loaded skills (name -> instruction body), set by the app; use_skill reads here. */
+  skills?: Record<string, { description: string; body: string; path: string }>;
+  /** Registry ref for meta-tools (use_skill/list_skills) to inspect live tools. */
+  toolRegistry?: ToolRegistry;
 }
 
 export interface ToolResult {
@@ -267,6 +274,7 @@ export interface Config {
   swarm: SwarmConfig;
   browser: BrowserConfig;
   debug: DebugConfig;
+  extensions?: ExtensionsConfig;
 }
 
 export interface PlatformConfig {
@@ -342,7 +350,16 @@ export interface MCPConfig {
 
 export interface MCPServerConfig {
   name: string;
-  url: string;
+  /** Legacy HTTP URL (kept for compat; stdio servers use command/args). */
+  url?: string;
+  /** Stdio transport: command + args + optional env/cwd. */
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+  /** HTTP transport endpoint (streamable HTTP / SSE), when not stdio. */
+  endpoint?: string;
+  disabled?: boolean;
   tools: string[];
   auth?: {
     type: 'bearer' | 'basic';
@@ -350,6 +367,37 @@ export interface MCPServerConfig {
     username?: string;
     password?: string;
   };
+}
+
+export interface ExtensionsConfig {
+  /** Load ~/.cod3x/skills + ./.cod3x/skills (SKILL.md files). */
+  skills: boolean;
+  /** Load ~/.cod3x/plugins + ./.cod3x/plugins (plugin.json + entry tools). */
+  plugins: boolean;
+  /** Extra skill/plugin search directories (absolute or ~-relative). */
+  paths?: string[];
+}
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  body: string;
+  path: string;
+  source: 'user' | 'project' | 'extra';
+}
+
+export interface PluginToolInfo {
+  name: string;
+  description: string;
+  plugin: string;
+}
+
+export interface MCPServerStatus {
+  name: string;
+  status: 'connected' | 'failed' | 'disconnected';
+  transport: 'stdio' | 'http' | 'none';
+  detail?: string;
+  tools: string[];
 }
 
 export interface HooksConfig {
@@ -644,10 +692,13 @@ export interface ConversationMemory {
 }
 
 export interface MCPManager {
-  connectAll(): Promise<void>;
+  connectAll(registry?: ToolRegistry): Promise<void>;
   listServers(): Promise<void>;
+  getStatuses(): MCPServerStatus[];
+  getToolDefinitions(): import('./index').ToolDefinition[];
   addServer(name: string, url: string): Promise<void>;
   removeServer(name: string): Promise<void>;
+  disconnectAll(): Promise<void>;
 }
 
 export interface LLMProviderFactory {

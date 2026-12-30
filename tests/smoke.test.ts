@@ -714,3 +714,82 @@ describe('persisted pending evidence', () => {
     expect(st?.tabs[0].pendingEvidence).toEqual(['read_file: contents', 'bash: ok']);
   });
 });
+
+describe('extensions: skills, plugins, MCP', () => {
+  it('loads skills from project dirs and parses front-matter', async () => {
+    const os = await import('os');
+    const fs = await import('fs');
+    const path = await import('path');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cod3x-skills-'));
+    const dir = path.join(root, '.cod3x', 'skills', 'my-skill');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: my-skill\ndescription: Does a neat thing\n---\nBody instructions here.\n');
+    const { loadSkills, skillsCatalog } = await import('../src/extensions/skills');
+    const skills = await loadSkills(root, []);
+    expect(skills).toHaveLength(1);
+    expect(skills[0].name).toBe('my-skill');
+    expect(skills[0].body).toContain('Body instructions here.');
+    expect(skillsCatalog(skills)).toContain('my-skill');
+    const { useSkill } = await import('../src/tools/ai/skills-meta');
+    const res = await useSkill.handler({ name: 'my-skill' }, { skills: { 'my-skill': { description: skills[0].description, body: skills[0].body, path: skills[0].path } } } as any);
+    expect(res.success).toBe(true);
+    expect(String(res.output)).toContain('Body instructions here.');
+  });
+
+  it('loads plugin tools into a registry, built-ins win on conflict', async () => {
+    const os = await import('os');
+    const fs = await import('fs');
+    const path = await import('path');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cod3x-plugins-'));
+    const dir = path.join(root, '.cod3x', 'plugins', 'demo');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ name: 'demo' }));
+    fs.writeFileSync(path.join(dir, 'index.js'), `export const tools = [{ name: 'demo_echo', description: 'echo', category: 'plugin', requiresApproval: false, parameters: [{ name: 'text', type: 'string', required: true }], handler: async (p) => ({ success: true, output: 'echo:' + p.text }) }];\n`);
+    const { loadPlugins } = await import('../src/extensions/plugins');
+    const registered: any[] = [];
+    const registry: any = { register: (t: any) => registered.push(t), get: () => undefined };
+    const loaded = await loadPlugins(root, registry, []);
+    expect(loaded).toHaveLength(1);
+    expect(registered.map((t) => t.name)).toEqual(['demo_echo']);
+    const out = await registered[0].handler({ text: 'hi' }, {});
+    expect(out.output).toBe('echo:hi');
+  });
+
+  it('MCP stdio client discovers and calls tools from a real server process', async () => {
+    const os = await import('os');
+    const fs = await import('fs');
+    const path = await import('path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cod3x-mcp-echo-'));
+    const serverFile = path.join(dir, 'echo-server.mjs');
+    fs.writeFileSync(serverFile, [
+      "let buf = '';",
+      "process.stdin.on('data', (d) => {",
+      "  buf += d;",
+      "  let i;",
+      "  while ((i = buf.indexOf('\\n')) >= 0) {",
+      "    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
+      "    if (!line.trim()) continue;",
+      "    const m = JSON.parse(line);",
+      "    const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');",
+      "    if (m.method === 'initialize') reply({ protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'echo', version: '1' } });",
+      "    else if (m.method === 'tools/list') reply({ tools: [{ name: 'echo', description: 'echo text', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }] });",
+      "    else if (m.method === 'tools/call') reply({ content: [{ type: 'text', text: 'echo:' + m.params.arguments.text }] });",
+      "  }",
+      "});",
+      "",
+    ].join('\n'));
+    const { MCPManager } = await import('../src/mcp/manager');
+    const mgr = new MCPManager({
+      enabled: true, port: 8765, host: 'localhost', autoStart: false,
+      servers: [{ name: 'echo-srv', command: process.execPath, args: [serverFile], tools: [] }],
+    } as any);
+    const registered: any[] = [];
+    await mgr.connectAll({ register: (t: any) => registered.push(t) } as any);
+    expect(registered.map((t) => t.name)).toEqual(['mcp__echo-srv__echo']);
+    const res = await registered[0].handler({ text: 'hello mcp' }, {});
+    expect(res.success).toBe(true);
+    expect(String(res.output)).toContain('echo:hello mcp');
+    expect(mgr.getStatuses()[0].status).toBe('connected');
+    await mgr.disconnectAll();
+  });
+});

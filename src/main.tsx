@@ -70,6 +70,7 @@ import { FileIndex } from '@context/file-index';
 import { PlatformDetector } from '@platform/detector';
 import { LLMProviderFactory } from '@llm/provider';
 import { createAgentToolDefinitions } from '@tools/ai/agents';
+import { bootExtensions } from '@extensions/load';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -179,10 +180,16 @@ program
       for (const def of createAgentToolDefinitions(agentOrchestrator)) {
         toolRegistry.register(def);
       }
-
-      if (config.mcp.enabled) {
-        await mcpManager.connectAll();
-      }
+      // Extensions: skills catalog + plugin tools + MCP servers, all in
+      // the SAME central registry (bootExtensions fails soft per item).
+      const extensions = await bootExtensions({
+        cwd: process.cwd(),
+        extensions: config.extensions,
+        mcpEnabled: config.mcp.enabled,
+        mcpManager,
+        toolRegistry,
+        log: (m) => logger.info(m),
+      });
 
       // Handle session resume if specified
       if (options.session) {
@@ -231,6 +238,9 @@ program
           agentOrchestrator={agentOrchestrator}
           llmFactory={llmFactory}
           platform={platformInfo}
+          skills={extensions.skills}
+          skillsMap={extensions.skillsMap}
+          skillsDoc={extensions.skillsDoc}
           onPersistAiSelection={() => {
             void configLoader.saveAiSelection(config.ai.provider as string, config.ai.model).catch(() => {});
           }}
@@ -390,10 +400,17 @@ program
       await logger.initialize();
       await fileIndex.build(process.cwd(), config.context);
       await toolRegistry.loadDefaults();
-
-      if (config.mcp.enabled) {
-        await mcpManager.connectAll();
+      for (const def of createAgentToolDefinitions(agentOrchestrator)) {
+        toolRegistry.register(def);
       }
+      const extensions = await bootExtensions({
+        cwd: process.cwd(),
+        extensions: config.extensions,
+        mcpEnabled: config.mcp.enabled,
+        mcpManager,
+        toolRegistry,
+        log: (m) => logger.info(m),
+      });
 
       // Load the session
       const loaded = await memory.loadSession(sessionId);
@@ -433,6 +450,9 @@ program
           agentOrchestrator={agentOrchestrator}
           llmFactory={llmFactory}
           platform={platformInfo}
+          skills={extensions.skills}
+          skillsMap={extensions.skillsMap}
+          skillsDoc={extensions.skillsDoc}
           onPersistAiSelection={() => {
             void configLoader.saveAiSelection(config.ai.provider as string, config.ai.model).catch(() => {});
           }}

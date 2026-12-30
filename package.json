@@ -24,7 +24,8 @@
     "#context/*": "./dist/context/*",
     "#llm/*": "./dist/llm/*",
     "#platform/*": "./dist/platform/*",
-    "#swarm/*": "./dist/swarm/*"
+    "#swarm/*": "./dist/swarm/*",
+    "#extensions/*": "./dist/extensions/*"
   },
   "scripts": {
     "build": "tsc && node scripts/fix-dist-paths.js && node scripts/fix-all-imports.cjs && chmod +x dist/main.js",

@@ -79,7 +79,7 @@ function summarizeToolCall(name, params) {
         return name;
     return `${name}: ${s.length > 90 ? s.slice(0, 90) + '…' : s}`;
 }
-export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, onPersistSandbox, }) => {
+export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, onPersistSandbox, skills, skillsMap, skillsDoc, }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
     const [, setSizeTick] = useState(0);
@@ -168,6 +168,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         llmFactory,
         platform,
         askUser,
+        skills: skillsMap,
     });
     // Ref mirror of `messages` so handleSendMessage (useCallback without
     // dep array) can read the latest conversation when building swarm context.
@@ -438,6 +439,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         llmFactory,
         toolsDoc,
         envDoc,
+        skillsDoc,
     });
     const { trail, addStep, isRecording } = useTrail({
         config,
@@ -1207,6 +1209,28 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     .map((a) => `  • ${a.name} (${a.role}) - ${a.description}`)
                     .join('\n')}\n\nSwarm: ${config.swarm.enabled ? 'enabled' : 'disabled'}`, 'system');
                 break;
+            case 'mcp': {
+                const statuses = mcpManager.getStatuses?.() || [];
+                if (!statuses.length) {
+                    sendMessage(`MCP: no servers configured. Add one in config (mcp.servers[]: {name, command, args} for stdio or {name, url} for HTTP), or: cod3x mcp add <name> <command-or-url>, then restart.`, 'system');
+                }
+                else {
+                    const lines = statuses.map((x) => `  ${x.name}: ${x.status} (${x.transport})${x.detail ? ` — ${x.detail}` : ''}${x.tools?.length ? ` tools: ${x.tools.join(', ')}` : ''}`);
+                    sendMessage(`MCP servers:\n${lines.join('\n')}\n\nRemote tools appear in the central list as mcp__<server>__<tool>.`, 'system');
+                }
+                break;
+            }
+            case 'skills': {
+                const list = skills || [];
+                if (!list.length) {
+                    sendMessage(`Skills: none loaded. Add ~/.cod3x/skills/<name>/SKILL.md or ./.cod3x/skills/<name>/SKILL.md (optional name/description front-matter), then restart. The lead loads one on demand with use_skill.`, 'system');
+                }
+                else {
+                    const lines = list.map((x) => `  • ${x.name} — ${x.description} [${x.source}]`);
+                    sendMessage(`Skills (${list.length}):\n${lines.join('\n')}`, 'system');
+                }
+                break;
+            }
             case 'settings':
             case 'setting': {
                 // Settings hub: /settings [model|provider|theme|doctor|status|temperature]
@@ -1321,7 +1345,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     break;
                 }
                 const sandboxLine = process.env.COD3X_SANDBOX_ROOT ? process.env.COD3X_SANDBOX_ROOT : 'NOT configured';
-                sendMessage(`Settings:\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}\n  Theme: ${config._themeName || 'codexhaven'}\n  Temperature: ${config.ai.temperature}\n  Sandbox: ${sandboxLine}\n  Browser: ${config.browser.enabled ? 'on' : 'off'} · Trail: ${config.debug.trailEnabled ? 'on' : 'off'}\n  Tools: ${toolRegistry.list().length} · Agents: ${agentOrchestrator.getAgents().length}\n  Sessions: ${snapshotSessions().map((x) => x.label).join(', ')}`, 'system');
+                sendMessage(`Settings:\n  Provider: ${config.ai.provider}\n  Model: ${config.ai.model}\n  Theme: ${config._themeName || 'codexhaven'}\n  Temperature: ${config.ai.temperature}\n  Sandbox: ${sandboxLine}\n  Browser: ${config.browser.enabled ? 'on' : 'off'} · Trail: ${config.debug.trailEnabled ? 'on' : 'off'}\n  Tools: ${toolRegistry.list().length} · Agents: ${agentOrchestrator.getAgents().length}\n  Skills: ${(skills || []).length ? (skills || []).map((x) => x.name).join(', ') : 'none'} · MCP: ${(mcpManager.getStatuses?.() || []).map((x) => `${x.name}:${x.status}`).join(', ') || 'none'}\n  Sessions: ${snapshotSessions().map((x) => x.label).join(', ')}`, 'system');
                 setPicker({
                     kind: 'settings',
                     items: [
