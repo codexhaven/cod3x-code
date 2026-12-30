@@ -26,7 +26,8 @@ export function tabLabelMax(width) {
 }
 function renderedTabText(t, width) {
     const labelMax = tabLabelMax(width);
-    return ` ${fitText(t.label, labelMax)}${width >= 84 && t.model ? ` ${displayModel(t.model, 14)}` : ''} `;
+    // Trailing ✕ is the tap-to-close zone (last 2 columns of the tab rect).
+    return ` ${fitText(t.label, labelMax)}${width >= 84 && t.model ? ` ${displayModel(t.model, 14)}` : ''} ✕ `;
 }
 /**
  * Tabs are unlimited, so the one-row bar shows a window that always
@@ -74,14 +75,15 @@ export function computeTabRects(tabs, width, activeIndex = 0) {
         if (i > start)
             x += 2; // separator
         const inner = renderedTabText(tabs[i], width);
-        rects.push({ start: x, end: x + inner.length - 1, index: i });
+        const rectEnd = x + inner.length - 1;
+        rects.push({ start: x, end: rectEnd, index: i, closeStart: rectEnd - 1 });
         x += inner.length;
     }
     return rects;
 }
 /**
- * One-row session bar. Left: session tabs (Alt+1..9 or tap switches; each
- * session carries its own messages + provider/model). Right (wide
+ * One-row session bar. Left: session tabs (Alt+1..9 or tap switches, tap
+ * ✕ closes; each session carries its own messages + provider/model). Right (wide
  * terminals only): active session's model · provider.
  */
 export const Tabs = ({ tabs, activeIndex, model, provider, width }) => {
@@ -89,18 +91,16 @@ export const Tabs = ({ tabs, activeIndex, model, provider, width }) => {
     const right = showRight
         ? fitText(`${displayModel(model, width < 90 ? 16 : 28)} · ${provider}`, Math.max(8, width - 36))
         : '';
-    const showModels = width >= 84;
-    const labelMax = tabLabelMax(width);
     const win = tabWindow(tabs, activeIndex, width);
     const overflow = win.start > 0 || win.end < tabs.length;
     const fromLabel = win.start > 0 ? `< ${win.start} · ` : '';
     const toLabel = win.end < tabs.length ? ` · +${tabs.length - win.end}` : '';
     return (_jsxs(Box, { justifyContent: "space-between", paddingX: 1, children: [_jsxs(Box, { children: [fromLabel ? _jsx(Text, { dimColor: true, children: fromLabel }) : null, tabs.slice(win.start, win.end).map((t, vi) => {
                         const i = win.start + vi;
-                        const label = fitText(t.label, labelMax);
+                        const txt = renderedTabText(t, width);
                         return (_jsxs(Text, { children: [vi > 0 ? _jsx(Text, { dimColor: true, children: "  " }) : null, i === activeIndex
-                                    ? _jsxs(Text, { inverse: true, bold: true, color: "cyan", children: [" ", label, showModels && t.model ? ` ${displayModel(t.model, 14)}` : '', " "] })
-                                    : _jsxs(Text, { dimColor: true, children: [" ", label, showModels && t.model ? ` ${displayModel(t.model, 14)}` : '', " "] })] }, t.id));
+                                    ? _jsx(Text, { inverse: true, bold: true, color: "cyan", children: txt })
+                                    : _jsx(Text, { dimColor: true, children: txt })] }, t.id));
                     }), toLabel ? _jsx(Text, { dimColor: true, children: toLabel }) : null, overflow ? _jsxs(Text, { dimColor: true, children: [" (", tabs.length, " tabs)"] }) : null] }), right ? _jsx(Text, { color: "gray", children: right }) : null] }));
 };
 export default Tabs;

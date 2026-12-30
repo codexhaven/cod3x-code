@@ -35,7 +35,8 @@ export function tabLabelMax(width: number): number {
 
 function renderedTabText(t: SessionTabInfo, width: number): string {
   const labelMax = tabLabelMax(width);
-  return ` ${fitText(t.label, labelMax)}${width >= 84 && t.model ? ` ${displayModel(t.model, 14)}` : ''} `;
+  // Trailing ✕ is the tap-to-close zone (last 2 columns of the tab rect).
+  return ` ${fitText(t.label, labelMax)}${width >= 84 && t.model ? ` ${displayModel(t.model, 14)}` : ''} ✕ `;
 }
 
 /**
@@ -67,14 +68,15 @@ export function tabWindow(tabs: SessionTabInfo[], activeIndex: number, width: nu
  * active tab when tabs overflow). Used for tap hit-testing — indices
  * are absolute session indices, so taps map through the window.
  */
-export function computeTabRects(tabs: SessionTabInfo[], width: number, activeIndex = 0): { start: number; end: number; index: number }[] {
+export function computeTabRects(tabs: SessionTabInfo[], width: number, activeIndex = 0): { start: number; end: number; index: number; closeStart: number }[] {
   const { start, end } = tabWindow(tabs, activeIndex, width);
   let x = 2; // paddingX=1 → first content column is 2 (1-based)
-  const rects: { start: number; end: number; index: number }[] = [];
+  const rects: { start: number; end: number; index: number; closeStart: number }[] = [];
   for (let i = start; i < end; i++) {
     if (i > start) x += 2; // separator
     const inner = renderedTabText(tabs[i], width);
-    rects.push({ start: x, end: x + inner.length - 1, index: i });
+    const rectEnd = x + inner.length - 1;
+    rects.push({ start: x, end: rectEnd, index: i, closeStart: rectEnd - 1 });
     x += inner.length;
   }
   return rects;
@@ -92,8 +94,8 @@ interface TabsProps {
 }
 
 /**
- * One-row session bar. Left: session tabs (Alt+1..9 or tap switches; each
- * session carries its own messages + provider/model). Right (wide
+ * One-row session bar. Left: session tabs (Alt+1..9 or tap switches, tap
+ * ✕ closes; each session carries its own messages + provider/model). Right (wide
  * terminals only): active session's model · provider.
  */
 export const Tabs: React.FC<TabsProps> = ({ tabs, activeIndex, model, provider, width }) => {
@@ -101,8 +103,6 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeIndex, model, provider, 
   const right = showRight
     ? fitText(`${displayModel(model, width < 90 ? 16 : 28)} · ${provider}`, Math.max(8, width - 36))
     : '';
-  const showModels = width >= 84;
-  const labelMax = tabLabelMax(width);
   const win = tabWindow(tabs, activeIndex, width);
   const overflow = win.start > 0 || win.end < tabs.length;
   const fromLabel = win.start > 0 ? `< ${win.start} · ` : '';
@@ -113,13 +113,13 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeIndex, model, provider, 
         {fromLabel ? <Text dimColor>{fromLabel}</Text> : null}
         {tabs.slice(win.start, win.end).map((t, vi) => {
           const i = win.start + vi;
-          const label = fitText(t.label, labelMax);
+          const txt = renderedTabText(t, width);
           return (
             <Text key={t.id}>
               {vi > 0 ? <Text dimColor>  </Text> : null}
               {i === activeIndex
-                ? <Text inverse bold color="cyan"> {label}{showModels && t.model ? ` ${displayModel(t.model, 14)}` : ''} </Text>
-                : <Text dimColor> {label}{showModels && t.model ? ` ${displayModel(t.model, 14)}` : ''} </Text>}
+                ? <Text inverse bold color="cyan">{txt}</Text>
+                : <Text dimColor>{txt}</Text>}
             </Text>
           );
         })}

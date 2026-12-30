@@ -296,7 +296,7 @@ function wrapLines(text, width) {
         lines.push(...wrapParagraph(para, width));
     return lines.length ? lines : [''];
 }
-export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, onToggleActivity, tabRects, onTapSession, askPrompt, onAskPick, onAskAnswer: onAskAnswerProp, }) => {
+export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, onToggleActivity, tabRects, onTapSession, onCloseSession, askPrompt, onAskPick, onAskAnswer: onAskAnswerProp, }) => {
     const [input, setInput] = useState('');
     const [cursor, setCursor] = useState(0);
     const [history, setHistory] = useState([]);
@@ -607,11 +607,18 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 // the '+ N commands' line expands/collapses the masked steps.
                 const tx = key.mouseX || 0;
                 const ty = key.mouseY || 0;
-                if (ty === 1 && tabRects && onTapSession) {
+                if (ty === 1 && tabRects && (onTapSession || onCloseSession)) {
                     const hitRect = tabRects.find((r) => tx >= r.start && tx <= r.end);
                     if (hitRect) {
-                        onTapSession(hitRect.index ?? tabRects.indexOf(hitRect));
-                        return;
+                        const idx = hitRect.index ?? tabRects.indexOf(hitRect);
+                        if (onCloseSession && hitRect.closeStart != null && tx >= hitRect.closeStart) {
+                            onCloseSession(idx);
+                            return;
+                        }
+                        if (onTapSession) {
+                            onTapSession(idx);
+                            return;
+                        }
                     }
                 }
                 // Composer rows are anchored above the hint line (last chat row).

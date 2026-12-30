@@ -326,7 +326,57 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         setProviderForm(null);
         setMode('chat');
         setStatusMessage(`New session ${fresh.label}: ${fresh.model || fresh.provider}`);
-        sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Tap a tab, Alt+1..9, or /sessions switches sessions; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, 'system');
+        sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Tap a tab, Alt+1..9, or /sessions switches sessions; tap a tab's ✕ (or /close, Ctrl+W) closes it; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, 'system');
+        return true;
+    };
+    // Close a session tab (default: the active one). The last remaining tab
+    // is never closed (/exit quits Cod3x). Closing the active tab lands on
+    // its nearest neighbour with that tab's own provider/model/messages;
+    // closing a background tab just drops it (its conversation is gone for
+    // good — persistence saves the trimmed list, so it won't resurface).
+    const closeSessionTab = (idx) => {
+        if (isThinkingRef.current) {
+            setStatusMessage('Busy — wait for the current turn to finish before closing a session');
+            return false;
+        }
+        const list = snapshotSessions();
+        const active = activeSessionRef.current;
+        const targetIdx = idx ?? active;
+        if (targetIdx < 0 || targetIdx >= list.length) {
+            setStatusMessage(`No session tab at that position (${list.length} open)`);
+            return false;
+        }
+        if (list.length <= 1) {
+            setStatusMessage('Only one session tab left — /exit (or Ctrl+C) quits Cod3x');
+            return false;
+        }
+        const closed = list[targetIdx];
+        list.splice(targetIdx, 1);
+        setSessions(list);
+        sessionsRef.current = list;
+        if (targetIdx === active) {
+            const nextIdx = Math.max(0, Math.min(active, list.length - 1));
+            const target = list[nextIdx];
+            try {
+                llmFactory.setPrimary(target.provider);
+            }
+            catch { /* keep current provider */ }
+            config.ai.model = target.model || '';
+            setActiveSessionIdx(nextIdx);
+            activeSessionRef.current = nextIdx;
+            loadMessages(target.messages || []);
+            setPicker(null);
+            setProviderForm(null);
+            setMode('chat');
+            setStatusMessage(`Closed ${closed.label} — now on ${target.label}: ${target.model || target.provider}`);
+        }
+        else {
+            if (targetIdx < active) {
+                setActiveSessionIdx(active - 1);
+                activeSessionRef.current = active - 1;
+            }
+            setStatusMessage(`Closed ${closed.label} (${list.length} tab(s) left)`);
+        }
         return true;
     };
     // --- Persisted tabs: survive kills/restarts ---------------------------
@@ -672,6 +722,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         }
         if (key.ctrl && input === 't') {
             setMode(mode === 'trail' ? 'chat' : 'trail');
+        }
+        if (key.ctrl && input === 'w') {
+            closeSessionTab();
         }
     });
     const handleSendMessage = useCallback(async (content) => {
@@ -1124,6 +1177,22 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 // Open a new session tab (unlimited); /clear clears the current tab.
                 newSessionTab();
                 break;
+            case 'close':
+            case 'closetab': {
+                // /close [index|label] — no argument closes the current tab.
+                const list = snapshotSessions();
+                let idx;
+                if (args.length) {
+                    const a = args.join(' ');
+                    idx = /^\d+$/.test(a) ? Number(a) - 1 : list.findIndex((s) => s.label === a);
+                    if (idx < 0 || idx >= list.length) {
+                        sendMessage(`No session tab "${a}". Open tabs: ${list.map((s, i) => `${i + 1}:${s.label}`).join(' · ')} — /close with no argument closes the current tab.`, 'system');
+                        break;
+                    }
+                }
+                closeSessionTab(idx);
+                break;
+            }
             case 'doctor': {
                 const { doctorCommand } = await import('../commands/doctor.js');
                 await doctorCommand.execute();
@@ -1150,7 +1219,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     const msgCount = isActive ? messagesRef.current.length : (s.messages || []).length;
                     return `  ${isActive ? '▶' : ' '} ${s.label}: ${s.provider} · ${s.model || '(provider default)'} — ${msgCount} messages`;
                 });
-                sendMessage(`Session tabs (${list.length}, unlimited) — tap or Alt+1..9 switches; each tab keeps its own conversation + model/provider:\n${lines.join('\n')}\n\n/new opens a new tab · /clear clears the current tab`, 'system');
+                sendMessage(`Session tabs (${list.length}, unlimited) — tap or Alt+1..9 switches; tap a tab's ✕ to close it; each tab keeps its own conversation + model/provider:\n${lines.join('\n')}\n\n/new opens a new tab · /close [index|label] closes a tab · /clear clears the current tab`, 'system');
                 break;
             }
             case 'theme': {
@@ -1370,7 +1439,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setMode(mode === 'trail' ? 'chat' : 'trail');
                 break;
             case 'help':
-                sendMessage(`Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (unlimited)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /settings       - Settings hub (model/provider/theme/temperature/doctor/status)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..9  - Switch session tabs (tap works too; unlimited tabs, each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file`, 'system');
+                sendMessage(`Cod3x Code v4.0 by CodexHaven\n\nCommands:\n  /exit, /quit    - Exit Cod3x (Ctrl+C also exits)\n  /clear          - Clear conversation\n  /new            - Open a new session tab (unlimited)\n  /close [tab]    - Close a session tab (current by default; tap a tab's ✕ too)\n  /compact        - Compact conversation\n  /tools          - List all tools\n  /agents         - List all agents\n  /trail          - Toggle trail view\n  /status         - Show status\n  /model, /models - Show or switch model (session)\n  /settings       - Settings hub (model/provider/theme/temperature/doctor/status)\n  /sessions       - Show session info\n  /theme [name]   - Show or switch theme\n  /provider [n]   - Show providers or switch\n  /doctor         - Run diagnostics\n  /version        - Show version info\n  /tokens, /usage - Show usage this session\n  /help           - Show this help\n\nTerminal commands (outside chat):\n  cod3x chat              - Interactive chat (default)\n  cod3x run <prompt>      - Run one prompt non-interactively\n  cod3x init              - Initialize in current directory\n  cod3x doctor            - System diagnostics\n  cod3x tool <name> <json>- Execute a tool directly\n  cod3x mcp               - MCP server management\n  cod3x resume <id>       - Resume a session\n\nShortcuts:\n  Ctrl+C   - Exit\n  Ctrl+W   - Close current session tab\n  Ctrl+L   - Clear\n  Ctrl+O   - Expand/collapse masked tool steps\n  Alt+1..9  - Switch session tabs (tap works too; unlimited tabs, each keeps its own conversation + model)\n  PgUp/PgDn - Scroll conversation (complete responses stay reachable)\n  Ctrl+T   - Trail view (same session, debug overlay)\n  Esc      - Cancel\n\nSyntax:\n  @file      - Reference a file`, 'system');
                 break;
             default:
                 if (!command) {
@@ -1403,7 +1472,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         ? { ...s, provider: config.ai.provider, model: config.ai.model || '' }
         : s);
     const tabRects = computeTabRects(displayTabs, termWidth, activeSessionIdx);
-    return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, askPrompt: askPrompt, onAskPick: (i) => { if (askPrompt)
+    return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, onCloseSession: (i) => { closeSessionTab(i); }, askPrompt: askPrompt, onAskPick: (i) => { if (askPrompt)
                         resolveAsk(askPrompt.options[i] ?? null); }, onAskAnswer: (text) => resolveAsk(text || null), pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when

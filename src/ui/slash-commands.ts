@@ -27,6 +27,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'version', description: 'Show version info' },
   { name: 'tokens', description: 'Show usage this session', aliases: ['usage'] },
   { name: 'new', description: 'Open a new session tab (unlimited)', aliases: ['newtab'] },
+  { name: 'close', description: 'Close a session tab (current by default)', args: '[index|label]', aliases: ['closetab'] },
   { name: 'clear', description: 'Clear current session tab' },
   { name: 'compact', description: 'Compact conversation' },
   { name: 'help', description: 'Show help' },

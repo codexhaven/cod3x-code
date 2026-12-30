@@ -427,7 +427,7 @@ describe('tab tap rects (touch switching)', () => {
     expect(rects).toHaveLength(2);
     expect(rects[0].start).toBe(2);
     expect(rects[0].end).toBeLessThan(rects[1].start);
-    expect(rects[1].start).toBe(8);
+    expect(rects[1].start).toBe(10); // +2 cols for the first tab's ✕ close zone
   });
 
   it('includes the short model in rects on wide terminals', async () => {

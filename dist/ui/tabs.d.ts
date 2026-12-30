@@ -36,6 +36,7 @@ export declare function computeTabRects(tabs: SessionTabInfo[], width: number, a
     start: number;
     end: number;
     index: number;
+    closeStart: number;
 }[];
 interface TabsProps {
     /** Session tabs to render (unlimited; windowed around the active tab). */
@@ -48,8 +49,8 @@ interface TabsProps {
     width: number;
 }
 /**
- * One-row session bar. Left: session tabs (Alt+1..9 or tap switches; each
- * session carries its own messages + provider/model). Right (wide
+ * One-row session bar. Left: session tabs (Alt+1..9 or tap switches, tap
+ * ✕ closes; each session carries its own messages + provider/model). Right (wide
  * terminals only): active session's model · provider.
  */
 export declare const Tabs: React.FC<TabsProps>;

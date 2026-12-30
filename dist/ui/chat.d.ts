@@ -34,9 +34,12 @@ interface ChatInterfaceProps {
         start: number;
         end: number;
         index?: number;
+        closeStart?: number;
     }[];
     /** Switch session by tab tap (touch terminals). */
     onTapSession?: (index: number) => void;
+    /** Close a session by tapping its tab's ✕ zone (touch terminals). */
+    onCloseSession?: (index: number) => void;
     /** Pending ask_user clarification (question + options) while a turn waits. */
     askPrompt?: {
         question: string;

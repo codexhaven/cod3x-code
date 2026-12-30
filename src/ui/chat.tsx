@@ -35,9 +35,11 @@ interface ChatInterfaceProps {
   /** Toggle masked-step details (tap on the '+ N commands' line). */
   onToggleActivity?: () => void;
   /** Tap hit-rects (1-based columns) for session tabs on the top row. */
-  tabRects?: { start: number; end: number; index?: number }[];
+  tabRects?: { start: number; end: number; index?: number; closeStart?: number }[];
   /** Switch session by tab tap (touch terminals). */
   onTapSession?: (index: number) => void;
+  /** Close a session by tapping its tab's ✕ zone (touch terminals). */
+  onCloseSession?: (index: number) => void;
   /** Pending ask_user clarification (question + options) while a turn waits. */
   askPrompt?: { question: string; options: string[]; index: number } | null;
   /** Pick an ask_user option by index (tap). */
@@ -282,6 +284,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   onToggleActivity,
   tabRects,
   onTapSession,
+  onCloseSession,
   askPrompt,
   onAskPick,
   onAskAnswer: onAskAnswerProp,
@@ -587,9 +590,13 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         // the '+ N commands' line expands/collapses the masked steps.
         const tx = key.mouseX || 0;
         const ty = key.mouseY || 0;
-        if (ty === 1 && tabRects && onTapSession) {
+        if (ty === 1 && tabRects && (onTapSession || onCloseSession)) {
           const hitRect = tabRects.find((r) => tx >= r.start && tx <= r.end);
-          if (hitRect) { onTapSession(hitRect.index ?? tabRects.indexOf(hitRect)); return; }
+          if (hitRect) {
+            const idx = hitRect.index ?? tabRects.indexOf(hitRect);
+            if (onCloseSession && hitRect.closeStart != null && tx >= hitRect.closeStart) { onCloseSession(idx); return; }
+            if (onTapSession) { onTapSession(idx); return; }
+          }
         }
         // Composer rows are anchored above the hint line (last chat row).
         const belowChat = Math.max(0, (chromeRows ?? 4) - 1); // status/picker/form rows under chat
