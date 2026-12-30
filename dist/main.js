@@ -63,7 +63,7 @@ import { FileIndex } from './context/file-index.js';
 import { PlatformDetector } from './platform/detector.js';
 import { LLMProviderFactory } from './llm/provider.js';
 import { createAgentToolDefinitions } from './tools/ai/agents.js';
-import { bootExtensions } from '@extensions/load';
+import { bootExtensions } from './extensions/load.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 /**

@@ -32,6 +32,7 @@ const PATH_MAP = {
   '@llm/': './llm/',
   '@platform/': './platform/',
   '@swarm/': './swarm/',
+  '@extensions/': './extensions/',
 };
 
 async function* walkDir(dir) {

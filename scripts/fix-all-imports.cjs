@@ -8,6 +8,7 @@ const ALIASES = {
     '@hooks/': './hooks/', '@memory/': './memory/', '@utils/': './utils/',
     '@config/': './config/', '@codex-types/': './types/', '@context/': './context/',
     '@llm/': './llm/', '@platform/': './platform/', '@swarm/': './swarm/',
+    '@extensions/': './extensions/',
 };
 
 function walk(dir) {
