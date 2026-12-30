@@ -54,6 +54,10 @@ export declare class ConfigLoader {
         enabled: true;
         root: string;
     } | null;
+    /** Level-2 local config file path (portable-aware). */
+    localConfigFilePath(): string;
+    /** Persist MCP servers to Level-2 local config, preserving other keys. */
+    saveMcpServers(servers: any[]): Promise<void>;
     /** Persist sandbox on/off + root to Level-2 local config (best-effort). */
     saveSandbox(enabled: boolean, root: string): Promise<void>;
     /**

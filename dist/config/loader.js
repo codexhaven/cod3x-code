@@ -189,6 +189,23 @@ export class ConfigLoader {
             root = path.resolve(os.homedir(), root);
         return { enabled: true, root };
     }
+    /** Level-2 local config file path (portable-aware). */
+    localConfigFilePath() {
+        return path.join(this.dataHome, 'config.local.json');
+    }
+    /** Persist MCP servers to Level-2 local config, preserving other keys. */
+    async saveMcpServers(servers) {
+        const dir = this.dataHome;
+        await fs.mkdir(dir, { recursive: true });
+        const file = this.localConfigFilePath();
+        let existing = {};
+        try {
+            existing = JSON.parse(await fs.readFile(file, 'utf-8'));
+        }
+        catch { /* create fresh */ }
+        existing.mcp = { ...(existing.mcp || {}), servers };
+        await fs.writeFile(file, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
+    }
     /** Persist sandbox on/off + root to Level-2 local config (best-effort). */
     async saveSandbox(enabled, root) {
         const dir = this.dataHome;

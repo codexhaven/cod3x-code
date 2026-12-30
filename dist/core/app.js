@@ -79,7 +79,7 @@ function summarizeToolCall(name, params) {
         return name;
     return `${name}: ${s.length > 90 ? s.slice(0, 90) + '…' : s}`;
 }
-export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, onPersistSandbox, skills, skillsMap, skillsDoc, }) => {
+export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, onPersistSandbox, onPersistMcpServers, skills, skillsMap, skillsDoc, }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
     const [, setSizeTick] = useState(0);
@@ -901,6 +901,16 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         setIsThinking(true);
         setStatusMessage('Thinking...');
         addStep('llm_request', 'Processing user message', { input: content });
+        // Connectivity preflight: when offline, stop here — one clear message,
+        // no provider cascade, no tool calls. pendingPrompt stays persisted
+        // (set above), so typing "continue" later resumes this exact prompt.
+        const probe = await llmFactory.probeReachable();
+        if (!probe.reachable) {
+            setIsThinking(false);
+            setStatusMessage('Offline — nothing run');
+            sendMessage(`No internet connection — ${probe.detail} unreachable. Nothing was run and no tools were called. Reconnect, then type "continue" and this prompt will send.`, 'system');
+            return;
+        }
         try {
             // Check for file references (@file syntax)
             const fileRefs = content.match(/@(\S+)/g);
@@ -1353,24 +1363,72 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     .join('\n')}\n\nSwarm: ${config.swarm.enabled ? 'enabled' : 'disabled'}`, 'system');
                 break;
             case 'mcp': {
+                if (args[0] === 'add') {
+                    const name = args[1] || '';
+                    const target = args[2] || '';
+                    if (!name || !target) {
+                        sendMessage('Usage: /mcp add <name> <command> [args…]  (stdio)\n       /mcp add <name> <http(s)-url>  (HTTP)\nExample: /mcp add fs npx -y @modelcontextprotocol/server-filesystem /data', 'system');
+                        break;
+                    }
+                    const isUrl = /^https?:\/\//.test(target);
+                    const server = isUrl
+                        ? { name, url: target, tools: [] }
+                        : { name, command: target, args: args.slice(3), tools: [] };
+                    const added = mcpManager.addServerConfig?.(server) ?? false;
+                    if (!added) {
+                        sendMessage(`MCP server "${name}" already exists — nothing changed. Configured: ${config.mcp.servers.map((s) => s.name).join(', ')}. Use /mcp to list closer detail.`, 'system');
+                        break;
+                    }
+                    onPersistMcpServers?.(config.mcp.servers);
+                    const conn = await mcpManager.connectOne?.(name, toolRegistry).catch((e) => ({ ok: false, detail: String(e?.message || e), tools: [] }));
+                    const what = isUrl ? target : `${target} ${args.slice(3).join(' ')}`.trim();
+                    sendMessage(conn?.ok
+                        ? `Added MCP server "${name}" (${what}) — saved to config and connected now${conn.tools?.length ? `: tools ${conn.tools.join(', ')}` : ': no tools reported'}. Remote tools appear as mcp__${name}__<tool>.`
+                        : `Added MCP server "${name}" (${what}) and saved it to config, but connecting now failed (${conn?.detail || 'unknown error'}). Check the command/endpoint, then restart Cod3x to retry.`, 'system');
+                    break;
+                }
                 const statuses = mcpManager.getStatuses?.() || [];
                 if (!statuses.length) {
-                    sendMessage(`MCP: no servers configured. Add one in config (mcp.servers[]: {name, command, args} for stdio or {name, url} for HTTP), or: cod3x mcp add <name> <command-or-url>, then restart.`, 'system');
+                    sendMessage(`MCP: no servers configured — nothing is connected yet. Add one right here:\n  /mcp add <name> <command> [args…]   (stdio, e.g. /mcp add fs npx -y @modelcontextprotocol/server-filesystem /data)\n  /mcp add <name> <http(s)-url>       (HTTP)\nIt is saved to config and connected immediately (restarting also reconnects it). CLI equivalent: cod3x mcp add <name> <command-or-url> [args…]`, 'system');
                 }
                 else {
                     const lines = statuses.map((x) => `  ${x.name}: ${x.status} (${x.transport})${x.detail ? ` — ${x.detail}` : ''}${x.tools?.length ? ` tools: ${x.tools.join(', ')}` : ''}`);
-                    sendMessage(`MCP servers:\n${lines.join('\n')}\n\nRemote tools appear in the central list as mcp__<server>__<tool>.`, 'system');
+                    sendMessage(`MCP servers:\n${lines.join('\n')}\n\nRemote tools appear in the central list as mcp__<server>__<tool>. Add another anytime with /mcp add <name> <command-or-url>.`, 'system');
                 }
                 break;
             }
             case 'skills': {
+                if (args[0] === 'add') {
+                    const name = (args[1] || '').trim();
+                    if (!name || !/^[a-z0-9][a-z0-9-_]*$/i.test(name)) {
+                        sendMessage('Usage: /skills add <name>  (letters/numbers/-/_ — creates ~/.cod3x/skills/<name>/SKILL.md)', 'system');
+                        break;
+                    }
+                    const fsMod = await import('fs/promises');
+                    const pathMod = await import('path');
+                    const osMod = await import('os');
+                    const dir = pathMod.join(osMod.homedir(), '.cod3x', 'skills', name);
+                    const file = pathMod.join(dir, 'SKILL.md');
+                    try {
+                        await fsMod.mkdir(dir, { recursive: true });
+                        const scaffold = `---\nname: ${name}\ndescription: Describe in one line when the lead should load this skill.\n---\n# ${name}\n\nInstructions for the lead model when this skill applies.\nWrite them here in plain language: the workflow to follow, the tools to prefer, the pitfalls to avoid.\n`;
+                        await fsMod.writeFile(file, scaffold, { flag: 'wx' });
+                        sendMessage(`Skill "${name}" scaffolded at ${file}.\nFill in the description + instructions, then restart Cod3x — it joins the catalog and the lead can load it with use_skill when a task matches.`, 'system');
+                    }
+                    catch (e) {
+                        sendMessage(e?.code === 'EEXIST'
+                            ? `Skill "${name}" already exists at ${file} — edit that SKILL.md; restart Cod3x after changes so it reloads.`
+                            : `Could not create skill "${name}": ${e?.message || e}`, 'system');
+                    }
+                    break;
+                }
                 const list = skills || [];
                 if (!list.length) {
-                    sendMessage(`Skills: none loaded. Add ~/.cod3x/skills/<name>/SKILL.md or ./.cod3x/skills/<name>/SKILL.md (optional name/description front-matter), then restart. The lead loads one on demand with use_skill.`, 'system');
+                    sendMessage(`Skills: none loaded — the lead has no instruction packs beyond its system prompt right now. Create one right here:\n  /skills add <name>   → scaffolds ~/.cod3x/skills/<name>/SKILL.md\nFill it in, restart Cod3x, and it appears in the catalog (loaded on demand with use_skill). You can also drop your own SKILL.md into ~/.cod3x/skills/<name>/ or ./.cod3x/skills/<name>/ (optional name/description front-matter).`, 'system');
                 }
                 else {
                     const lines = list.map((x) => `  • ${x.name} — ${x.description} [${x.source}]`);
-                    sendMessage(`Skills (${list.length}):\n${lines.join('\n')}`, 'system');
+                    sendMessage(`Skills (${list.length}):\n${lines.join('\n')}\n\nAdd another anytime with /skills add <name>.`, 'system');
                 }
                 break;
             }
@@ -1443,7 +1501,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         setSandboxEnabled(false);
                         onPersistSandbox?.(false, '');
                         setStatusMessage('Sandbox: off');
-                        sendMessage(`Sandbox disabled — working directory: ${process.cwd()}`, 'system');
+                        sendMessage(`Sandbox disabled — working directory: ${process.cwd()}. Re-enable anytime with /settings sandbox on (or /settings sandbox <dir>).`, 'system');
                     }
                     else {
                         const dir = args.length > 1 && arg !== 'on' ? args.slice(1).join(' ') : undefined;

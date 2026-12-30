@@ -221,6 +221,8 @@ program
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
             }, onPersistSandbox: (enabled, root) => {
                 void configLoader.saveSandbox(enabled, root).catch(() => { });
+            }, onPersistMcpServers: (servers) => {
+                void configLoader.saveMcpServers(servers).catch(() => { });
             } }), { exitOnCtrlC: false });
         void ink;
     }
@@ -323,11 +325,23 @@ program
     .description('MCP server management')
     .addCommand(new Command('list').description('List MCP servers').action(async () => {
     const { MCPManager } = await import('./mcp/manager.js');
-    await new MCPManager().listServers();
+    const cfg = await new ConfigLoader().load();
+    await new MCPManager(cfg.mcp).listServers();
 }))
-    .addCommand(new Command('add').description('Add MCP server').argument('<name>').argument('<url>').action(async (name, url) => {
+    .addCommand(new Command('add').description('Add MCP server').argument('<name>').argument('<command-or-url>').argument('[args...]').action(async (name, target, rest) => {
     const { MCPManager } = await import('./mcp/manager.js');
-    await new MCPManager().addServer(name, url);
+    const loader = new ConfigLoader();
+    const cfg = await loader.load();
+    const mm = new MCPManager(cfg.mcp);
+    const extra = Array.isArray(rest) ? rest : [];
+    const { duplicate } = await mm.addServer(name, target, extra);
+    if (duplicate) {
+        console.log(`MCP server "${name}" already exists — nothing changed. Configured: ${cfg.mcp.servers.map((s) => s.name).join(', ')}`);
+        return;
+    }
+    await loader.saveMcpServers(cfg.mcp.servers);
+    const what = /^https?:\/\//.test(target) ? target : `${target} ${extra.join(' ')}`.trim();
+    console.log(`Added MCP server "${name}" (${what}) — saved to ${loader.localConfigFilePath()}; restart Cod3x to connect.`);
 }));
 // ═══ Resume Session Command ═══
 program
@@ -403,6 +417,8 @@ program
         enableAltScreen();
         const ink = render(_jsx(Cod3xApp, { config: config, logger: logger, permissions: permissions, toolRegistry: toolRegistry, fileIndex: fileIndex, memory: memory, mcpManager: mcpManager, agentOrchestrator: agentOrchestrator, llmFactory: llmFactory, platform: platformInfo, skills: extensions.skills, skillsMap: extensions.skillsMap, skillsDoc: extensions.skillsDoc, onPersistAiSelection: () => {
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
+            }, onPersistMcpServers: (servers) => {
+                void configLoader.saveMcpServers(servers).catch(() => { });
             } }), { exitOnCtrlC: false });
         void ink;
     }

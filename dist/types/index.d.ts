@@ -569,7 +569,18 @@ export interface MCPManager {
     listServers(): Promise<void>;
     getStatuses(): MCPServerStatus[];
     getToolDefinitions(): import('./index').ToolDefinition[];
-    addServer(name: string, url: string): Promise<void>;
+    addServer(name: string, urlOrCommand: string, args?: string[]): Promise<{
+        server: MCPServerConfig;
+        duplicate: boolean;
+    }>;
+    addServerConfig(server: MCPServerConfig): boolean;
+    connectOne(name: string, registry?: {
+        register: (t: ToolDefinition) => void;
+    }): Promise<{
+        ok: boolean;
+        detail?: string;
+        tools: string[];
+    }>;
     removeServer(name: string): Promise<void>;
     disconnectAll(): Promise<void>;
 }
@@ -583,6 +594,10 @@ export interface LLMProviderFactory {
     }[]>;
     chat(messages: ChatMessage[], options?: LLMOptions): Promise<string>;
     stream(messages: ChatMessage[], onToken: (token: string) => void, options?: LLMOptions): Promise<string>;
+    probeReachable(): Promise<{
+        reachable: boolean;
+        detail: string;
+    }>;
     countTokens(text: string): number;
     setPrimary(type: LLMProviderType): void;
     cancelAll(): void;

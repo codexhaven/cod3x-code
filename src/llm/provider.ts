@@ -24,6 +24,16 @@ import { OpenRouterProvider } from './openrouter-provider';
 import { CustomProvider } from './custom-provider';
 import { OpencodeLocalProvider } from './opencode-local-provider';
 
+/** Collapse a provider error to one short line for the all-failed summary:
+ *  single-line, cut at any echoed [system] prompt, capped length. */
+const shrinkProviderError = (msg: string): string => {
+  let s = String(msg || 'unknown error').replace(/\s+/g, ' ').trim();
+  const sysIdx = s.indexOf('[system]');
+  if (sysIdx > 0) s = s.slice(0, sysIdx).trim();
+  if (s.length > 180) s = s.slice(0, 177) + '…';
+  return s;
+};
+
 export class LLMProviderFactory {
   private providers: Map<LLMProviderType, LLMProvider> = new Map();
   private logger: Logger;
@@ -121,6 +131,32 @@ export class LLMProviderFactory {
   }
 
   /**
+   * Quick reachability probe of the primary provider's endpoint, run once
+   * per user turn before any model/tool call. Any HTTP response (even 401)
+   * counts as reachable; only network-level failure (DNS, refused, reset,
+   * timeout) counts as offline. Local/binary providers (opencode-local)
+   * have no baseURL and always pass.
+   */
+  async probeReachable(): Promise<{ reachable: boolean; detail: string }> {
+    const prov: any = this.getPrimary();
+    const base: string | undefined = prov?.baseURL;
+    if (!prov || !base || !/^https?:\/\//.test(base)) return { reachable: true, detail: '' };
+    let host = base;
+    try { host = new URL(base).host; } catch { /* keep raw */ }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      await fetch(new URL(base.replace(/\/+$/, '') + '/models'), { signal: ctrl.signal });
+      return { reachable: true, detail: '' };
+    } catch (e: any) {
+      const code = e?.cause?.code || e?.code || (e?.name === 'AbortError' ? 'timeout' : 'network error');
+      return { reachable: false, detail: `${host} (${code})` };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Get a specific provider by type
    */
   get(type: LLMProviderType): LLMProvider | undefined {
@@ -204,7 +240,7 @@ export class LLMProviderFactory {
       } catch (error) {
         const errMsg = (error as Error).message;
         this.logger.warn(`Provider ${providerType} failed`, { error: errMsg });
-        errors.push(`${providerType}: ${errMsg}`);
+        errors.push(`${providerType}: ${shrinkProviderError(errMsg)}`);
         continue;
       }
     }
@@ -234,7 +270,7 @@ export class LLMProviderFactory {
       } catch (error) {
         const errMsg = (error as Error).message;
         this.logger.warn(`Provider ${providerType} streaming failed`, { error: errMsg });
-        errors.push(`${providerType}: ${errMsg}`);
+        errors.push(`${providerType}: ${shrinkProviderError(errMsg)}`);
         continue;
       }
     }

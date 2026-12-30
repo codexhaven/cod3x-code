@@ -218,22 +218,33 @@ export class MCPManager implements IMCPManager {
     return conn;
   }
 
+  /** Connect one configured server now (used by connectAll and /mcp add). */
+  async connectOne(name: string, registry?: { register: (t: ToolDefinition) => void }): Promise<{ ok: boolean; detail?: string; tools: string[] }> {
+    const server = this.config.servers.find((s) => s.name === name);
+    if (!server) return { ok: false, detail: `no server named ${name} in config`, tools: [] };
+    if (server.disabled) return { ok: false, detail: 'server is disabled in config', tools: [] };
+    try {
+      const conn = await this.connectServer(server);
+      this.servers.set(server.name, conn);
+      const defs = this.getToolDefinitionsFor(conn);
+      for (const def of defs) {
+        registry?.register(def);
+        this.registeredTools.push(def.name);
+      }
+      return { ok: true, tools: defs.map((d) => d.name) };
+    } catch (error: any) {
+      const detail = String(error?.message || error).replace(/\s+/g, ' ').slice(0, 300);
+      this.servers.set(server.name, { config: server, transport: (server.command ? 'stdio' : (server.endpoint || server.url ? 'http' : 'none')) as ServerConn['transport'], detail, tools: [] });
+      console.error(`MCP server ${server.name} failed: ${detail}`);
+      return { ok: false, detail, tools: [] };
+    }
+  }
+
   async connectAll(registry?: { register: (t: ToolDefinition) => void }): Promise<void> {
     if (!this.config.enabled) return;
     for (const server of this.config.servers) {
       if (server.disabled) continue;
-      try {
-        const conn = await this.connectServer(server);
-        this.servers.set(server.name, conn);
-        for (const def of this.getToolDefinitionsFor(conn)) {
-          registry?.register(def);
-          this.registeredTools.push(def.name);
-        }
-      } catch (error: any) {
-        const detail = String(error?.message || error).replace(/\s+/g, ' ').slice(0, 300);
-        this.servers.set(server.name, { config: server, transport: (server.command ? 'stdio' : (server.endpoint || server.url ? 'http' : 'none')) as ServerConn['transport'], detail, tools: [] });
-        console.error(`MCP server ${server.name} failed: ${detail}`);
-      }
+      await this.connectOne(server.name, registry);
     }
   }
 
@@ -285,19 +296,35 @@ export class MCPManager implements IMCPManager {
   async listServers(): Promise<void> {
     console.log('MCP Servers:');
     const statuses = this.getStatuses();
-    if (statuses.length === 0) console.log('  No MCP servers configured (add with: cod3x mcp add <name> <command-or-url>)');
+    if (statuses.length === 0 && this.config.servers.length) {
+      // Nothing connected in this process (e.g. CLI): show the persisted config.
+      for (const s of this.config.servers) {
+        console.log(`  ${s.name}: configured (${s.command ? `stdio: ${s.command} ${(s.args || []).join(' ')}`.trim() : `http: ${s.endpoint || s.url}`}) — connects at Cod3x startup`);
+      }
+      return;
+    }
+    if (statuses.length === 0) console.log('  No MCP servers configured (add with: cod3x mcp add <name> <command-or-url> [args…], or /mcp add inside Cod3x)');
     for (const s of statuses) {
       console.log(`  ${s.name}: ${s.status} (${s.transport})${s.detail ? ` — ${s.detail}` : ''}${s.tools.length ? ` tools: ${s.tools.join(', ')}` : ''}`);
     }
   }
 
-  async addServer(name: string, urlOrCommand: string): Promise<void> {
+  /** Add a server config if the name is free. Returns false on duplicate.
+   *  Persistence is the caller's job (ConfigLoader.saveMcpServers) — this
+   *  manager only holds the in-memory config the loader handed it. */
+  addServerConfig(server: MCPServerConfig): boolean {
+    if (this.config.servers.some((s) => s.name === server.name)) return false;
+    this.config.servers.push(server);
+    return true;
+  }
+
+  async addServer(name: string, urlOrCommand: string, args: string[] = []): Promise<{ server: MCPServerConfig; duplicate: boolean }> {
     const isUrl = /^https?:\/\//.test(urlOrCommand);
     const server: MCPServerConfig = isUrl
       ? { name, url: urlOrCommand, tools: [] }
-      : { name, command: urlOrCommand, args: [], tools: [] };
-    this.config.servers.push(server);
-    console.log(`Added MCP server: ${name} (${isUrl ? urlOrCommand : `command: ${urlOrCommand}`}) — saved to config; restart Cod3x to connect.`);
+      : { name, command: urlOrCommand, args, tools: [] };
+    const added = this.addServerConfig(server);
+    return { server, duplicate: !added };
   }
 
   async removeServer(name: string): Promise<void> {

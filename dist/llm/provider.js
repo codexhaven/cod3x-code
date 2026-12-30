@@ -14,6 +14,17 @@ import { OpenAIProvider } from './openai-provider.js';
 import { OpenRouterProvider } from './openrouter-provider.js';
 import { CustomProvider } from './custom-provider.js';
 import { OpencodeLocalProvider } from './opencode-local-provider.js';
+/** Collapse a provider error to one short line for the all-failed summary:
+ *  single-line, cut at any echoed [system] prompt, capped length. */
+const shrinkProviderError = (msg) => {
+    let s = String(msg || 'unknown error').replace(/\s+/g, ' ').trim();
+    const sysIdx = s.indexOf('[system]');
+    if (sysIdx > 0)
+        s = s.slice(0, sysIdx).trim();
+    if (s.length > 180)
+        s = s.slice(0, 177) + '…';
+    return s;
+};
 export class LLMProviderFactory {
     providers = new Map();
     logger;
@@ -71,6 +82,37 @@ export class LLMProviderFactory {
      */
     getPrimary() {
         return this.providers.get(this.config.ai.provider) || this.providers.get('custom');
+    }
+    /**
+     * Quick reachability probe of the primary provider's endpoint, run once
+     * per user turn before any model/tool call. Any HTTP response (even 401)
+     * counts as reachable; only network-level failure (DNS, refused, reset,
+     * timeout) counts as offline. Local/binary providers (opencode-local)
+     * have no baseURL and always pass.
+     */
+    async probeReachable() {
+        const prov = this.getPrimary();
+        const base = prov?.baseURL;
+        if (!prov || !base || !/^https?:\/\//.test(base))
+            return { reachable: true, detail: '' };
+        let host = base;
+        try {
+            host = new URL(base).host;
+        }
+        catch { /* keep raw */ }
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4000);
+        try {
+            await fetch(new URL(base.replace(/\/+$/, '') + '/models'), { signal: ctrl.signal });
+            return { reachable: true, detail: '' };
+        }
+        catch (e) {
+            const code = e?.cause?.code || e?.code || (e?.name === 'AbortError' ? 'timeout' : 'network error');
+            return { reachable: false, detail: `${host} (${code})` };
+        }
+        finally {
+            clearTimeout(timer);
+        }
     }
     /**
      * Get a specific provider by type
@@ -155,7 +197,7 @@ export class LLMProviderFactory {
             catch (error) {
                 const errMsg = error.message;
                 this.logger.warn(`Provider ${providerType} failed`, { error: errMsg });
-                errors.push(`${providerType}: ${errMsg}`);
+                errors.push(`${providerType}: ${shrinkProviderError(errMsg)}`);
                 continue;
             }
         }
@@ -179,7 +221,7 @@ export class LLMProviderFactory {
             catch (error) {
                 const errMsg = error.message;
                 this.logger.warn(`Provider ${providerType} streaming failed`, { error: errMsg });
-                errors.push(`${providerType}: ${errMsg}`);
+                errors.push(`${providerType}: ${shrinkProviderError(errMsg)}`);
                 continue;
             }
         }

@@ -24,6 +24,7 @@ interface Cod3xAppProps {
     onPersistAiSelection?: () => void;
     /** Persist sandbox on/off + root across restarts (best-effort). */
     onPersistSandbox?: (enabled: boolean, root: string) => void;
+    onPersistMcpServers?: (servers: any[]) => void;
     /** Loaded skills (for use_skill + catalog). */
     skills?: any[];
     skillsMap?: Record<string, {

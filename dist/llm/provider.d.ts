@@ -25,6 +25,17 @@ export declare class LLMProviderFactory {
      */
     getPrimary(): LLMProvider;
     /**
+     * Quick reachability probe of the primary provider's endpoint, run once
+     * per user turn before any model/tool call. Any HTTP response (even 401)
+     * counts as reachable; only network-level failure (DNS, refused, reset,
+     * timeout) counts as offline. Local/binary providers (opencode-local)
+     * have no baseURL and always pass.
+     */
+    probeReachable(): Promise<{
+        reachable: boolean;
+        detail: string;
+    }>;
+    /**
      * Get a specific provider by type
      */
     get(type: LLMProviderType): LLMProvider | undefined;
