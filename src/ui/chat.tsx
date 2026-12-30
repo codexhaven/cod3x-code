@@ -40,6 +40,8 @@ interface ChatInterfaceProps {
   onTapSession?: (index: number) => void;
   /** Close a session by tapping its tab's ✕ zone (touch terminals). */
   onCloseSession?: (index: number) => void;
+  /** Dismiss the floating slash-output widget (any tap while it's open). */
+  onWidgetDismiss?: () => void;
   /** Pending ask_user clarification (question + options) while a turn waits. */
   askPrompt?: { question: string; options: string[]; index: number } | null;
   /** Pick an ask_user option by index (tap). */
@@ -285,6 +287,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   tabRects,
   onTapSession,
   onCloseSession,
+  onWidgetDismiss,
   askPrompt,
   onAskPick,
   onAskAnswer: onAskAnswerProp,
@@ -547,7 +550,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // useInput fallback below. All state reads go through refs so tokens in
   // the same chunk compose correctly.
   const processToken = (raw: string, key: ParsedKey) => {
-    if (pickerActive) return;
+    if (pickerActive) {
+      // A float (picker / slash-output widget) owns the screen; any tap dismisses it.
+      if (key.mouse && !key.mouseRelease && onWidgetDismiss) onWidgetDismiss();
+      return;
+    }
     // Ctrl+C: consumed here as a control token (never inserted as text);
     // the exit itself is owned by app.tsx's useInput (handleExit).
     const curInput = inputRef.current;

@@ -40,6 +40,8 @@ interface ChatInterfaceProps {
     onTapSession?: (index: number) => void;
     /** Close a session by tapping its tab's ✕ zone (touch terminals). */
     onCloseSession?: (index: number) => void;
+    /** Dismiss the floating slash-output widget (any tap while it's open). */
+    onWidgetDismiss?: () => void;
     /** Pending ask_user clarification (question + options) while a turn waits. */
     askPrompt?: {
         question: string;

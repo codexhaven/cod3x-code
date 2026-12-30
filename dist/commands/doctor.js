@@ -5,8 +5,10 @@ import { PlatformDetector } from '../platform/detector.js';
 export const doctorCommand = {
     name: 'doctor',
     description: 'Run system diagnostics for Cod3x',
-    async execute() {
-        console.log(chalk.cyan('\n  Cod3x Code v4.0 - System Diagnostics by CodexHaven\n'));
+    async execute(opts) {
+        const quiet = !!opts?.quiet;
+        if (!quiet)
+            console.log(chalk.cyan('\n  Cod3x Code v4.0 - System Diagnostics by CodexHaven\n'));
         const checks = [];
         // Node.js version
         try {
@@ -110,12 +112,20 @@ export const doctorCommand = {
             checks.push({ name: 'Config', status: 'warn', message: 'Run: cod3x init' });
         }
         // Display results
-        for (const check of checks) {
-            const icon = check.status === 'ok' ? chalk.green('✓') : check.status === 'warn' ? chalk.yellow('⚠') : chalk.red('✗');
-            const color = check.status === 'ok' ? chalk.green : check.status === 'warn' ? chalk.yellow : chalk.red;
-            console.log(`  ${icon} ${check.name.padEnd(15)} ${color(check.message)}`);
+        const plainIcon = (s) => (s === 'ok' ? '✓' : s === 'warn' ? '⚠' : '✗');
+        if (!quiet) {
+            for (const check of checks) {
+                const icon = check.status === 'ok' ? chalk.green('✓') : check.status === 'warn' ? chalk.yellow('⚠') : chalk.red('✗');
+                const color = check.status === 'ok' ? chalk.green : check.status === 'warn' ? chalk.yellow : chalk.red;
+                console.log(`  ${icon} ${check.name.padEnd(15)} ${color(check.message)}`);
+            }
+            console.log(chalk.gray(`\n  Cod3x Code v4.0 by CodexHaven - https://github.com/codexhaven/cod3x-code\n`));
         }
-        console.log(chalk.gray(`\n  Cod3x Code v4.0 by CodexHaven - https://github.com/codexhaven/cod3x-code\n`));
+        return [
+            'Cod3x Code v4.0 - System Diagnostics by CodexHaven',
+            ...checks.map((check) => `  ${plainIcon(check.status)} ${check.name.padEnd(15)} ${check.message}`),
+            'Cod3x Code v4.0 by CodexHaven - https://github.com/codexhaven/cod3x-code',
+        ].join('\n');
     },
 };
 export default doctorCommand;

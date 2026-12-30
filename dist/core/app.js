@@ -119,6 +119,13 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const [activityDetails, setActivityDetails] = useState([]);
     const [activityExpanded, setActivityExpanded] = useState(false);
     const [picker, setPicker] = useState(null);
+    // Floating widget for slash-command output (/help, /sessions, /tools,
+    // /doctor, confirmations…): rendered in a bordered float below the chat,
+    // NEVER in the transcript — not persisted, not sent to the model. While
+    // open it owns the keys like the picker (↑↓/PgUp/PgDn scroll, Esc/Enter
+    // or any tap dismisses).
+    const [widget, setWidget] = useState(null);
+    const showWidget = useCallback((title, body) => setWidget({ title, body, scroll: 0 }), []);
     const [providerForm, setProviderForm] = useState(null);
     // Interactive clarification (ask_user tool): question + options shown
     // in the workbench area; user picks by tap/number, or types free-form.
@@ -154,12 +161,36 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const pickerWin = Math.max(1, Math.min(10, termHeight - TAB_ROWS - STATUS_ROWS - composerRowsTotal - 6 - 2));
     const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
     const formRows = providerForm ? 7 : 0;
-    const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows;
-    const { messages, sendMessage, clearMessages, compact, loadMessages } = useConversation({
+    // Slash-output float: same window math as the picker, body pre-wrapped
+    // to the terminal width so row counting stays exact (no frame overflow).
+    const widgetWin = Math.max(1, Math.min(12, termHeight - TAB_ROWS - STATUS_ROWS - composerRowsTotal - 8));
+    const wrapWidgetLine = (ln, w) => {
+        if (ln.length <= w)
+            return [ln];
+        const out = [];
+        let s = ln;
+        while (s.length > w) {
+            let cut = s.lastIndexOf(' ', w);
+            if (cut <= 0)
+                cut = w;
+            out.push(s.slice(0, cut));
+            s = s.slice(cut).trimStart();
+        }
+        if (s)
+            out.push(s);
+        return out;
+    };
+    const widgetLines = widget ? widget.body.split('\n').flatMap((ln) => wrapWidgetLine(ln, Math.max(10, termWidth - 6))) : [];
+    const widgetVisible = widget ? Math.min(widgetWin, widgetLines.length) : 0;
+    const widgetScroll = widget ? Math.min(widget.scroll, Math.max(0, widgetLines.length - widgetVisible)) : 0;
+    const widgetRows = widget ? 6 + widgetVisible : 0;
+    const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows + widgetRows;
+    const { messages, sendMessage: conversationSendMessage, clearMessages, compact, loadMessages } = useConversation({
         config,
         logger,
         memory,
     });
+    const sendMessage = conversationSendMessage; // alias so slash/picker handlers can shadow it locally (routing output into the widget)
     const { executeTool, executingTools } = useTools({
         toolRegistry,
         permissions,
@@ -303,6 +334,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         activeSessionRef.current = idx;
         loadMessages(target.messages || []);
         setPicker(null);
+        setWidget(null);
         setProviderForm(null);
         setMode('chat');
         setStatusMessage(`Session ${target.label}: ${target.model || target.provider}`);
@@ -326,7 +358,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         setProviderForm(null);
         setMode('chat');
         setStatusMessage(`New session ${fresh.label}: ${fresh.model || fresh.provider}`);
-        sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Tap a tab, Alt+1..9, or /sessions switches sessions; tap a tab's ✕ (or /close, Ctrl+W) closes it; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, 'system');
+        setWidget({ title: `New session ${fresh.label} — ${fresh.provider} · ${fresh.model || 'provider default'}`, body: `Tap a tab, Alt+1..9, or /sessions switches sessions; tap a tab's ✕ (or /close, Ctrl+W) closes it; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, scroll: 0 });
         return true;
     };
     // Close a session tab (default: the active one). The last remaining tab
@@ -352,6 +384,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         }
         const closed = list[targetIdx];
         list.splice(targetIdx, 1);
+        setWidget(null);
         setSessions(list);
         sessionsRef.current = list;
         if (targetIdx === active) {
@@ -549,12 +582,12 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         const allModels = fetched.length ? fetched : [config.ai.model];
         const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].filter(Boolean).slice(0, 30);
         if (!models.length) {
-            sendMessage(`No models available from provider ${config.ai.provider}. Set one with /model <name>.`, 'system');
+            showWidget('Models', `No models available from provider ${config.ai.provider}. Set one with /model <name>.`);
         }
         else {
             setPicker({ kind: 'model', items: models, index: 0 });
         }
-    }, [config, llmFactory, sendMessage]);
+    }, [config, llmFactory, showWidget]);
     const openProviderPicker = useCallback(() => {
         const ids = [...llmFactory.getAll().map((pr) => pr.id), '__add__'];
         setPicker({ kind: 'provider', items: ids, index: Math.max(0, ids.indexOf(config.ai.provider)) });
@@ -566,6 +599,14 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         setPicker(null);
         if (!item)
             return;
+        // Picker outcomes float in the widget too — never the transcript.
+        const widgetTitle = picker.kind === 'settings' ? 'Settings' : picker.kind === 'model' ? 'Model' : picker.kind === 'provider' ? 'Provider' : 'Theme';
+        const sendMessage = (text, role) => {
+            if (role === 'system' || role === undefined)
+                showWidget(widgetTitle, text);
+            else
+                conversationSendMessage(text, role);
+        };
         if (picker.kind === 'settings') {
             const idx = picker.index;
             if (idx === 0) {
@@ -623,8 +664,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             else if (idx === 7) {
                 void (async () => {
                     const { doctorCommand } = await import('../commands/doctor.js');
-                    await doctorCommand.execute();
-                    sendMessage('Diagnostics printed above (doctor).', 'system');
+                    const report = await doctorCommand.execute({ quiet: true });
+                    showWidget('Doctor', report);
                 })();
             }
             else if (idx === 8) {
@@ -655,7 +696,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setStatusMessage(`Theme: ${item}`);
             sendMessage(`Theme switched to ${item} (this session)`, 'system');
         }
-    }, [picker, config, llmFactory, sendMessage, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker, platform, toolRegistry, agentOrchestrator]);
+    }, [picker, config, llmFactory, sendMessage, showWidget, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker, platform, toolRegistry, agentOrchestrator]);
     // Keyboard shortcuts
     useInput((input, key) => {
         if (providerForm && key.escape) {
@@ -697,6 +738,29 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 setPicker(null);
             }
             return;
+        }
+        if (widget) {
+            // The slash-output float owns keys while open (like the picker):
+            // ↑↓/PgUp/PgDn scroll it, Esc/Enter/any other key dismisses it,
+            // Ctrl+C still quits. Chat input is gated via pickerActive.
+            if ((key.ctrl && input === 'c') || input === '\x03') {
+                // fall through to the exit handler below
+            }
+            else {
+                const wTotal = widget.body.split('\n').flatMap((ln) => wrapWidgetLine(ln, Math.max(10, termWidth - 6))).length;
+                const wMax = Math.max(0, wTotal - widgetVisible);
+                if (key.upArrow)
+                    setWidget((w) => (w ? { ...w, scroll: Math.max(0, w.scroll - (key.shift ? widgetVisible : 1)) } : w));
+                else if (key.downArrow)
+                    setWidget((w) => (w ? { ...w, scroll: Math.min(wMax, w.scroll + (key.shift ? widgetVisible : 1)) } : w));
+                else if (key.pageUp)
+                    setWidget((w) => (w ? { ...w, scroll: Math.max(0, w.scroll - widgetVisible) } : w));
+                else if (key.pageDown)
+                    setWidget((w) => (w ? { ...w, scroll: Math.min(wMax, w.scroll + widgetVisible) } : w));
+                else
+                    setWidget(null);
+                return;
+            }
         }
         if (key.escape) {
             if (isThinking || isStreaming) {
@@ -1158,6 +1222,15 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             setStatusMessage(`Queued /${command} — runs when the current turn finishes`);
             return;
         }
+        // Slash output floats in a widget, never the transcript: not persisted,
+        // not fed to the model as context. Every 'system' post below lands in
+        // the float titled with the command that produced it.
+        const sendMessage = (text, role) => {
+            if (role === 'system' || role === undefined)
+                setWidget({ title: `/${command}`, body: text, scroll: 0 });
+            else
+                conversationSendMessage(text, role);
+        };
         switch (command) {
             case 'exit':
             case 'quit':
@@ -1195,8 +1268,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             }
             case 'doctor': {
                 const { doctorCommand } = await import('../commands/doctor.js');
-                await doctorCommand.execute();
-                sendMessage('Diagnostics printed above (doctor).', 'system');
+                const report = await doctorCommand.execute({ quiet: true });
+                sendMessage(report, 'system');
                 break;
             }
             case 'model':
@@ -1259,6 +1332,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 break;
             }
             case 'clear':
+                setWidget(null);
                 clearMessages();
                 break;
             case 'compact':
@@ -1401,8 +1475,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 }
                 if (section === 'doctor') {
                     const { doctorCommand } = await import('../commands/doctor.js');
-                    await doctorCommand.execute();
-                    sendMessage('Diagnostics printed above (doctor).', 'system');
+                    const report = await doctorCommand.execute({ quiet: true });
+                    sendMessage(report, 'system');
                     break;
                 }
                 if (section === 'status') {
@@ -1473,7 +1547,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         : s);
     const tabRects = computeTabRects(displayTabs, termWidth, activeSessionIdx);
     return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, onCloseSession: (i) => { closeSessionTab(i); }, askPrompt: askPrompt, onAskPick: (i) => { if (askPrompt)
-                        resolveAsk(askPrompt.options[i] ?? null); }, onAskAnswer: (text) => resolveAsk(text || null), pickerActive: !!picker, messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
+                        resolveAsk(askPrompt.options[i] ?? null); }, onAskAnswer: (text) => resolveAsk(text || null), pickerActive: !!picker || !!widget, onWidgetDismiss: () => setWidget(null), messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when
                         // possible (the old fixed "-4" offset assumed a 10-item window
@@ -1483,7 +1557,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                             const i = winStart + vi;
                             return (_jsxs(Text, { color: i === picker.index ? 'green' : 'gray', children: [i === picker.index ? '❯ ' : '  ', item === '__add__' ? '+ Add custom provider…' : fitText(item, Math.max(8, termWidth - 8)), (picker.kind === 'model' && item === config.ai.model) || (picker.kind === 'provider' && item === config.ai.provider) ? ' ✓' : ''] }, item));
                         });
-                    })(), _jsx(Text, { dimColor: true, children: "\u2191\u2193 navigate \u00B7 Enter select \u00B7 Esc cancel" })] })), providerForm && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "yellow", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "yellow", children: fitText(`Add custom provider — step ${providerForm.step + 1}/4: ${['Provider name (e.g. nvidia)', 'Base URL (e.g. https://api.example.com/v1)', 'API key', 'Model (blank = auto-detect via /models)'][providerForm.step]}`, Math.max(10, termWidth - 6)) }), _jsx(Text, { dimColor: true, children: fitText(`Name: ${providerForm.name || '—'} · URL: ${providerForm.baseURL || '—'} · Key: ${providerForm.apiKey ? '••••' + providerForm.apiKey.slice(-4) : '—'} · Model: ${providerForm.model || '—'}`, Math.max(10, termWidth - 6)) }), _jsx(Text, { dimColor: true, children: "Type the answer below + Enter \u00B7 Esc cancel" })] })), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
+                    })(), _jsx(Text, { dimColor: true, children: "\u2191\u2193 navigate \u00B7 Enter select \u00B7 Esc cancel" })] })), widget && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: fitText(widget.title, Math.max(10, termWidth - 6)) }), widgetLines.slice(widgetScroll, widgetScroll + widgetVisible).map((ln, i) => (_jsx(Text, { children: ln || ' ' }, i))), _jsx(Text, { dimColor: true, children: widgetLines.length > widgetVisible ? `↑↓/PgDn scroll (${widgetScroll + 1}–${widgetScroll + widgetVisible}/${widgetLines.length}) · Esc close` : 'Esc / Enter / tap to close' })] })), providerForm && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "yellow", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "yellow", children: fitText(`Add custom provider — step ${providerForm.step + 1}/4: ${['Provider name (e.g. nvidia)', 'Base URL (e.g. https://api.example.com/v1)', 'API key', 'Model (blank = auto-detect via /models)'][providerForm.step]}`, Math.max(10, termWidth - 6)) }), _jsx(Text, { dimColor: true, children: fitText(`Name: ${providerForm.name || '—'} · URL: ${providerForm.baseURL || '—'} · Key: ${providerForm.apiKey ? '••••' + providerForm.apiKey.slice(-4) : '—'} · Model: ${providerForm.model || '—'}`, Math.max(10, termWidth - 6)) }), _jsx(Text, { dimColor: true, children: "Type the answer below + Enter \u00B7 Esc cancel" })] })), _jsx(StatusBar, { status: statusMessage, model: config.ai.model, tools: toolRegistry.list().length, agents: agentOrchestrator.getAgents().length, files: fileIndex.getStats?.().totalFiles || 0, tokens: memory.getTokenCount?.() || 0, platform: platform.type, mode: mode })] }));
 };
 export default Cod3xApp;
 //# sourceMappingURL=app.js.map

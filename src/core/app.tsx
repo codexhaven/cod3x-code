@@ -168,6 +168,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [activityDetails, setActivityDetails] = useState<string[]>([]);
   const [activityExpanded, setActivityExpanded] = useState(false);
   const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme' | 'settings'; items: string[]; index: number } | null>(null);
+  // Floating widget for slash-command output (/help, /sessions, /tools,
+  // /doctor, confirmations…): rendered in a bordered float below the chat,
+  // NEVER in the transcript — not persisted, not sent to the model. While
+  // open it owns the keys like the picker (↑↓/PgUp/PgDn scroll, Esc/Enter
+  // or any tap dismisses).
+  const [widget, setWidget] = useState<{ title: string; body: string; scroll: number } | null>(null);
+  const showWidget = useCallback((title: string, body: string) => setWidget({ title, body, scroll: 0 }), []);
   const [providerForm, setProviderForm] = useState<null | { step: number; name: string; baseURL: string; apiKey: string; model: string }>(null);
   // Interactive clarification (ask_user tool): question + options shown
   // in the workbench area; user picks by tap/number, or types free-form.
@@ -206,13 +213,34 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   );
   const pickerRows = picker ? 2 + 2 + 1 + Math.min(pickerWin, picker.items.length) + 1 : 0;
   const formRows = providerForm ? 7 : 0;
-  const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows;
+  // Slash-output float: same window math as the picker, body pre-wrapped
+  // to the terminal width so row counting stays exact (no frame overflow).
+  const widgetWin = Math.max(1, Math.min(12, termHeight - TAB_ROWS - STATUS_ROWS - composerRowsTotal - 8));
+  const wrapWidgetLine = (ln: string, w: number): string[] => {
+    if (ln.length <= w) return [ln];
+    const out: string[] = [];
+    let s = ln;
+    while (s.length > w) {
+      let cut = s.lastIndexOf(' ', w);
+      if (cut <= 0) cut = w;
+      out.push(s.slice(0, cut));
+      s = s.slice(cut).trimStart();
+    }
+    if (s) out.push(s);
+    return out;
+  };
+  const widgetLines = widget ? widget.body.split('\n').flatMap((ln) => wrapWidgetLine(ln, Math.max(10, termWidth - 6))) : [];
+  const widgetVisible = widget ? Math.min(widgetWin, widgetLines.length) : 0;
+  const widgetScroll = widget ? Math.min(widget.scroll, Math.max(0, widgetLines.length - widgetVisible)) : 0;
+  const widgetRows = widget ? 6 + widgetVisible : 0;
+  const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows + widgetRows;
 
-  const { messages, sendMessage, clearMessages, compact, loadMessages } = useConversation({
+  const { messages, sendMessage: conversationSendMessage, clearMessages, compact, loadMessages } = useConversation({
     config,
     logger,
     memory,
   });
+  const sendMessage = conversationSendMessage; // alias so slash/picker handlers can shadow it locally (routing output into the widget)
 
   const { executeTool, executingTools } = useTools({
     toolRegistry,
@@ -344,6 +372,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     activeSessionRef.current = idx;
     loadMessages(target.messages || []);
     setPicker(null);
+    setWidget(null);
     setProviderForm(null);
     setMode('chat');
     setStatusMessage(`Session ${target.label}: ${target.model || target.provider}`);
@@ -368,7 +397,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     setProviderForm(null);
     setMode('chat');
     setStatusMessage(`New session ${fresh.label}: ${fresh.model || fresh.provider}`);
-    sendMessage(`New session ${fresh.label} (${fresh.provider} · ${fresh.model || 'provider default'}). Tap a tab, Alt+1..9, or /sessions switches sessions; tap a tab's ✕ (or /close, Ctrl+W) closes it; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, 'system');
+    setWidget({ title: `New session ${fresh.label} — ${fresh.provider} · ${fresh.model || 'provider default'}`, body: `Tap a tab, Alt+1..9, or /sessions switches sessions; tap a tab's ✕ (or /close, Ctrl+W) closes it; /model and /provider changes now apply to this session only. The 14 agents and the swarm are tools in the same list (run_agent/run_swarm) — the model picks them itself when a task needs them.`, scroll: 0 });
     return true;
   };
 
@@ -395,6 +424,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     }
     const closed = list[targetIdx];
     list.splice(targetIdx, 1);
+    setWidget(null);
     setSessions(list);
     sessionsRef.current = list;
     if (targetIdx === active) {
@@ -575,11 +605,11 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     const allModels = fetched.length ? fetched : [config.ai.model];
     const models = [config.ai.model, ...allModels.filter((m) => m !== config.ai.model)].filter(Boolean).slice(0, 30);
     if (!models.length) {
-      sendMessage(`No models available from provider ${config.ai.provider}. Set one with /model <name>.`, 'system');
+      showWidget('Models', `No models available from provider ${config.ai.provider}. Set one with /model <name>.`);
     } else {
       setPicker({ kind: 'model', items: models, index: 0 });
     }
-  }, [config, llmFactory, sendMessage]);
+  }, [config, llmFactory, showWidget]);
 
   const openProviderPicker = useCallback(() => {
     const ids = [...llmFactory.getAll().map((pr) => pr.id), '__add__'];
@@ -591,6 +621,12 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     const item = picker.items[picker.index];
     setPicker(null);
     if (!item) return;
+    // Picker outcomes float in the widget too — never the transcript.
+    const widgetTitle = picker.kind === 'settings' ? 'Settings' : picker.kind === 'model' ? 'Model' : picker.kind === 'provider' ? 'Provider' : 'Theme';
+    const sendMessage = (text: string, role?: string) => {
+      if (role === 'system' || role === undefined) showWidget(widgetTitle, text);
+      else conversationSendMessage(text, role as any);
+    };
     if (picker.kind === 'settings') {
       const idx = picker.index;
       if (idx === 0) {
@@ -637,8 +673,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       } else if (idx === 7) {
         void (async () => {
           const { doctorCommand } = await import('@commands/doctor');
-          await doctorCommand.execute();
-          sendMessage('Diagnostics printed above (doctor).', 'system');
+          const report = await doctorCommand.execute({ quiet: true });
+          showWidget('Doctor', report);
         })();
       } else if (idx === 8) {
         sendMessage(
@@ -668,7 +704,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       setStatusMessage(`Theme: ${item}`);
       sendMessage(`Theme switched to ${item} (this session)`, 'system');
     }
-  }, [picker, config, llmFactory, sendMessage, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker, platform, toolRegistry, agentOrchestrator]);
+  }, [picker, config, llmFactory, sendMessage, showWidget, adoptProviderModels, persistAiSelection, openModelPicker, openProviderPicker, platform, toolRegistry, agentOrchestrator]);
 
   // Keyboard shortcuts
   useInput((input, key) => {
@@ -703,6 +739,23 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         setPicker(null);
       }
       return;
+    }
+    if (widget) {
+      // The slash-output float owns keys while open (like the picker):
+      // ↑↓/PgUp/PgDn scroll it, Esc/Enter/any other key dismisses it,
+      // Ctrl+C still quits. Chat input is gated via pickerActive.
+      if ((key.ctrl && input === 'c') || input === '\x03') {
+        // fall through to the exit handler below
+      } else {
+        const wTotal = widget.body.split('\n').flatMap((ln) => wrapWidgetLine(ln, Math.max(10, termWidth - 6))).length;
+        const wMax = Math.max(0, wTotal - widgetVisible);
+        if (key.upArrow) setWidget((w) => (w ? { ...w, scroll: Math.max(0, w.scroll - (key.shift ? widgetVisible : 1)) } : w));
+        else if (key.downArrow) setWidget((w) => (w ? { ...w, scroll: Math.min(wMax, w.scroll + (key.shift ? widgetVisible : 1)) } : w));
+        else if ((key as any).pageUp) setWidget((w) => (w ? { ...w, scroll: Math.max(0, w.scroll - widgetVisible) } : w));
+        else if ((key as any).pageDown) setWidget((w) => (w ? { ...w, scroll: Math.min(wMax, w.scroll + widgetVisible) } : w));
+        else setWidget(null);
+        return;
+      }
     }
     if (key.escape) {
       if (isThinking || isStreaming) {
@@ -1174,6 +1227,13 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         setStatusMessage(`Queued /${command} — runs when the current turn finishes`);
         return;
       }
+      // Slash output floats in a widget, never the transcript: not persisted,
+      // not fed to the model as context. Every 'system' post below lands in
+      // the float titled with the command that produced it.
+      const sendMessage = (text: string, role?: string) => {
+        if (role === 'system' || role === undefined) setWidget({ title: `/${command}`, body: text, scroll: 0 });
+        else conversationSendMessage(text, role as any);
+      };
       switch (command) {
         case 'exit':
         case 'quit':
@@ -1217,8 +1277,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         }
         case 'doctor': {
           const { doctorCommand } = await import('@commands/doctor');
-          await doctorCommand.execute();
-          sendMessage('Diagnostics printed above (doctor).', 'system');
+          const report = await doctorCommand.execute({ quiet: true });
+          sendMessage(report, 'system');
           break;
         }
         case 'model':
@@ -1279,6 +1339,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           break;
         }
         case 'clear':
+          setWidget(null);
           clearMessages();
           break;
         case 'compact':
@@ -1415,8 +1476,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           }
           if (section === 'doctor') {
             const { doctorCommand } = await import('@commands/doctor');
-            await doctorCommand.execute();
-            sendMessage('Diagnostics printed above (doctor).', 'system');
+            const report = await doctorCommand.execute({ quiet: true });
+            sendMessage(report, 'system');
             break;
           }
           if (section === 'status') {
@@ -1531,7 +1592,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           askPrompt={askPrompt}
           onAskPick={(i) => { if (askPrompt) resolveAsk(askPrompt.options[i] ?? null); }}
           onAskAnswer={(text) => resolveAsk(text || null)}
-          pickerActive={!!picker}
+          pickerActive={!!picker || !!widget}
+          onWidgetDismiss={() => setWidget(null)}
           messages={messages}
           onSendMessage={handleSendMessage}
           onSlashCommand={handleSlashCommand}
@@ -1567,6 +1629,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             });
           })()}
           <Text dimColor>↑↓ navigate · Enter select · Esc cancel</Text>
+        </Box>
+      )}
+
+      {widget && (
+        <Box flexDirection="column" borderStyle="single" borderColor="cyan" paddingX={1} marginY={1}>
+          <Text bold color="cyan">{fitText(widget.title, Math.max(10, termWidth - 6))}</Text>
+          {widgetLines.slice(widgetScroll, widgetScroll + widgetVisible).map((ln, i) => (
+            <Text key={i}>{ln || ' '}</Text>
+          ))}
+          <Text dimColor>{widgetLines.length > widgetVisible ? `↑↓/PgDn scroll (${widgetScroll + 1}–${widgetScroll + widgetVisible}/${widgetLines.length}) · Esc close` : 'Esc / Enter / tap to close'}</Text>
         </Box>
       )}
 

@@ -296,7 +296,7 @@ function wrapLines(text, width) {
         lines.push(...wrapParagraph(para, width));
     return lines.length ? lines : [''];
 }
-export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, onToggleActivity, tabRects, onTapSession, onCloseSession, askPrompt, onAskPick, onAskAnswer: onAskAnswerProp, }) => {
+export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, onToggleActivity, tabRects, onTapSession, onCloseSession, onWidgetDismiss, askPrompt, onAskPick, onAskAnswer: onAskAnswerProp, }) => {
     const [input, setInput] = useState('');
     const [cursor, setCursor] = useState(0);
     const [history, setHistory] = useState([]);
@@ -553,8 +553,12 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // useInput fallback below. All state reads go through refs so tokens in
     // the same chunk compose correctly.
     const processToken = (raw, key) => {
-        if (pickerActive)
+        if (pickerActive) {
+            // A float (picker / slash-output widget) owns the screen; any tap dismisses it.
+            if (key.mouse && !key.mouseRelease && onWidgetDismiss)
+                onWidgetDismiss();
             return;
+        }
         // Ctrl+C: consumed here as a control token (never inserted as text);
         // the exit itself is owned by app.tsx's useInput (handleExit).
         const curInput = inputRef.current;
