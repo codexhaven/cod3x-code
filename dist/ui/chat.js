@@ -315,6 +315,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const cursorRef = useRef(0);
     const historyRef = useRef([]);
     const historyIndexRef = useRef(-1);
+    const draftStashRef = useRef(null); // in-progress draft saved while browsing history
     const paletteIndexRef = useRef(0);
     // Raw-stdin token handling (see tokenizeChunk). rawHandledRef disables
     // the Ink useInput fallback once the raw listener is attached.
@@ -521,6 +522,7 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         paletteIndexRef.current = 0;
         historyRef.current = [...historyRef.current, value];
         historyIndexRef.current = -1;
+        draftStashRef.current = null;
         setInput('');
         setCursor(0);
         setPaletteIndex(0);
@@ -669,10 +671,10 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 lastMouseYRef.current = null;
             return;
         }
-        // Arrows/Home/End scroll the conversation when the prompt is empty;
-        // Shift+arrows scroll anytime. With text present they keep their
-        // editing meanings (cursor/history/line home-end). Ctrl+A/E always
-        // remain line home/end. Home=first line, End=latest.
+        // ↑/↓ scroll the conversation when the prompt is empty; Shift+↑/↓
+        // scroll anytime. Home/End ALWAYS jump the transcript (session start /
+        // end) — line start/end lives on Ctrl+A / Ctrl+E below. With text
+        // present, ↑/↓ walk wrapped rows then history (draft stashed/restored).
         const scrollKeysActive = !curInput || key.shift;
         if (scrollKeysActive && key.shift && key.upArrow) {
             setScrollOffset((o) => o + 1);
@@ -690,11 +692,11 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             setScrollOffset((o) => Math.max(0, o - 1));
             return;
         }
-        if (scrollKeysActive && key.home) {
+        if (key.home) {
             setScrollOffset(Number.MAX_SAFE_INTEGER);
             return;
         }
-        if (scrollKeysActive && key.end) {
+        if (key.end) {
             setScrollOffset(0);
             return;
         }
@@ -778,11 +780,11 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             }
             return;
         }
-        if (key.home || (key.ctrl && raw === 'a')) {
+        if (key.ctrl && raw === 'a') {
             setCursorBoth(lineStart());
             return;
         }
-        if (key.end || (key.ctrl && raw === 'e')) {
+        if (key.ctrl && raw === 'e') {
             setCursorBoth(lineEnd());
             return;
         }
@@ -799,6 +801,10 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
             if (moveVertical(-1))
                 return;
             if (historyRef.current.length > 0) {
+                // Entering history from a fresh draft: stash it so ↓ past the
+                // newest entry restores it instead of silently discarding it.
+                if (historyIndexRef.current === -1)
+                    draftStashRef.current = curInput;
                 const newIndex = historyIndexRef.current === -1 ? historyRef.current.length - 1 : Math.max(0, historyIndexRef.current - 1);
                 historyIndexRef.current = newIndex;
                 setHistoryIndex(newIndex);
@@ -814,7 +820,9 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 if (newIndex >= historyRef.current.length) {
                     historyIndexRef.current = -1;
                     setHistoryIndex(-1);
-                    setInputCursor('', 0);
+                    const draft = draftStashRef.current ?? '';
+                    draftStashRef.current = null;
+                    setInputCursor(draft, draft.length);
                 }
                 else {
                     historyIndexRef.current = newIndex;
@@ -953,17 +961,18 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenLinesAbove > 0 && (_jsx(Text, { dimColor: true, children: fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth)) })), visibleMessages.map((msg, idx) => (_jsx(React.Fragment, { children: _jsx(MessageBubble, { message: msg, config: config }) }, idx))), workbenchActive && (_jsx(Box, { flexDirection: "column", justifyContent: "flex-end", height: WORKBENCH_ROWS, paddingX: 2, children: workbenchVisible })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
                         const gi = paletteStart + i;
                         return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));
-                    }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { paddingX: 1, flexDirection: "column", height: INPUT_ROWS, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { children: [_jsxs(Text, { color: askPrompt ? 'yellow' : 'cyan', children: [askPrompt ? '?' : (isThinking ? '...' : '>'), " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText(askPrompt ? 'Type your answer… (or tap/press a number above)' : 'Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) })] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { children: " " }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
+                    }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { paddingX: 1, flexDirection: "column", height: INPUT_ROWS, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { backgroundColor: "#606060", children: [_jsxs(Text, { color: askPrompt ? 'yellow' : 'cyan', children: [askPrompt ? '?' : (isThinking ? '...' : '>'), " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText(askPrompt ? 'Type your answer… (or tap/press a number above)' : 'Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) }), ' '.repeat(6)] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { backgroundColor: "#606060", children: ' '.repeat(Math.max(10, termWidth - 3)) }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
                     const row = visibleRows[vi];
                     if (!row)
-                        return _jsx(Text, { children: " " }, vi);
+                        return _jsx(Text, { backgroundColor: "#606060", children: ' '.repeat(Math.max(10, termWidth - 3)) }, vi);
                     const globalIdx = winStart + vi;
                     const isCursorRow = globalIdx === cursorRowIdx;
                     const before = isCursorRow ? row.text.slice(0, cursorCol) : row.text;
                     const cursorChar = isCursorRow ? (row.text[cursorCol] ?? ' ') : '';
                     const after = isCursorRow ? row.text.slice(cursorCol + 1) : '';
-                    return (_jsxs(Text, { children: [_jsxs(Text, { color: "cyan", children: [globalIdx === 0 ? '>' : ' ', " "] }), before, isCursorRow && _jsx(Text, { inverse: true, children: cursorChar }), after] }, vi));
-                })) }), _jsx(Text, { dimColor: true, children: fitText('Enter send · tap tabs/prompt/+N · Ctrl+J new line · PgUp/PgDn scroll · Ctrl+O details · Ctrl+U clear', Math.max(10, termWidth)) })] }));
+                    const pad = ' '.repeat(Math.max(0, termWidth - 3 - (2 + row.text.length + (isCursorRow && cursorCol >= row.text.length ? 1 : 0))));
+                    return (_jsxs(Text, { backgroundColor: "#606060", children: [_jsxs(Text, { color: "cyan", children: [globalIdx === 0 ? '>' : ' ', " "] }), before, isCursorRow && _jsx(Text, { inverse: true, children: cursorChar }), after, pad] }, vi));
+                })) }), _jsx(Text, { dimColor: true, children: fitText('Enter send · tap tabs/prompt/+N · Ctrl+J new line · PgUp/PgDn/Home/End scroll · Ctrl+O details · Ctrl+U clear', Math.max(10, termWidth)) })] }));
 };
 /**
  * Terminal markdown rendering for assistant text (chat, swarm synthesis

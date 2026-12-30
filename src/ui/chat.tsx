@@ -310,6 +310,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   const cursorRef = useRef(0);
   const historyRef = useRef<string[]>([]);
   const historyIndexRef = useRef(-1);
+  const draftStashRef = useRef<string | null>(null); // in-progress draft saved while browsing history
   const paletteIndexRef = useRef(0);
   // Raw-stdin token handling (see tokenizeChunk). rawHandledRef disables
   // the Ink useInput fallback once the raw listener is attached.
@@ -517,6 +518,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     paletteIndexRef.current = 0;
     historyRef.current = [...historyRef.current, value];
     historyIndexRef.current = -1;
+    draftStashRef.current = null;
     setInput('');
     setCursor(0);
     setPaletteIndex(0);
@@ -642,17 +644,17 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       if (key.mouseRelease) lastMouseYRef.current = null;
       return;
     }
-    // Arrows/Home/End scroll the conversation when the prompt is empty;
-    // Shift+arrows scroll anytime. With text present they keep their
-    // editing meanings (cursor/history/line home-end). Ctrl+A/E always
-    // remain line home/end. Home=first line, End=latest.
+    // ↑/↓ scroll the conversation when the prompt is empty; Shift+↑/↓
+    // scroll anytime. Home/End ALWAYS jump the transcript (session start /
+    // end) — line start/end lives on Ctrl+A / Ctrl+E below. With text
+    // present, ↑/↓ walk wrapped rows then history (draft stashed/restored).
     const scrollKeysActive = !curInput || key.shift;
     if (scrollKeysActive && key.shift && key.upArrow) { setScrollOffset((o) => o + 1); return; }
     if (scrollKeysActive && key.shift && key.downArrow) { setScrollOffset((o) => Math.max(0, o - 1)); return; }
     if (!curInput && key.upArrow) { setScrollOffset((o) => o + 1); return; }
     if (!curInput && key.downArrow) { setScrollOffset((o) => Math.max(0, o - 1)); return; }
-    if (scrollKeysActive && key.home) { setScrollOffset(Number.MAX_SAFE_INTEGER); return; }
-    if (scrollKeysActive && key.end) { setScrollOffset(0); return; }
+    if (key.home) { setScrollOffset(Number.MAX_SAFE_INTEGER); return; }
+    if (key.end) { setScrollOffset(0); return; }
     if (curPaletteOpen) {
       if (key.upArrow) {
         const next = (paletteIndexRef.current - 1 + curSuggestions.length) % curSuggestions.length;
@@ -726,11 +728,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       }
       return;
     }
-    if ((key as any).home || (key.ctrl && raw === 'a')) {
+    if (key.ctrl && raw === 'a') {
       setCursorBoth(lineStart());
       return;
     }
-    if ((key as any).end || (key.ctrl && raw === 'e')) {
+    if (key.ctrl && raw === 'e') {
       setCursorBoth(lineEnd());
       return;
     }
@@ -746,6 +748,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     if (key.upArrow) {
       if (moveVertical(-1)) return;
       if (historyRef.current.length > 0) {
+        // Entering history from a fresh draft: stash it so ↓ past the
+        // newest entry restores it instead of silently discarding it.
+        if (historyIndexRef.current === -1) draftStashRef.current = curInput;
         const newIndex = historyIndexRef.current === -1 ? historyRef.current.length - 1 : Math.max(0, historyIndexRef.current - 1);
         historyIndexRef.current = newIndex;
         setHistoryIndex(newIndex);
@@ -760,7 +765,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         if (newIndex >= historyRef.current.length) {
           historyIndexRef.current = -1;
           setHistoryIndex(-1);
-          setInputCursor('', 0);
+          const draft = draftStashRef.current ?? '';
+          draftStashRef.current = null;
+          setInputCursor(draft, draft.length);
         } else {
           historyIndexRef.current = newIndex;
           setHistoryIndex(newIndex);
@@ -942,36 +949,39 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       <Box paddingX={1} flexDirection="column" height={INPUT_ROWS}>
         {input === '' ? (
           <>
-            <Text>
+            <Text backgroundColor="#606060">
               <Text color={askPrompt ? 'yellow' : 'cyan'}>{askPrompt ? '?' : (isThinking ? '...' : '>')} </Text>
               <Text inverse> </Text>
               <Text dimColor>{fitText(askPrompt ? 'Type your answer… (or tap/press a number above)' : 'Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3))}</Text>
+              {' '.repeat(6)}
             </Text>
             {Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (
-              <Text key={i}> </Text>
+              <Text key={i} backgroundColor="#606060">{' '.repeat(Math.max(10, termWidth - 3))}</Text>
             ))}
           </>
         ) : (
           Array.from({ length: INPUT_ROWS }).map((_, vi) => {
             const row = visibleRows[vi];
-            if (!row) return <Text key={vi}> </Text>;
+            if (!row) return <Text key={vi} backgroundColor="#606060">{' '.repeat(Math.max(10, termWidth - 3))}</Text>;
             const globalIdx = winStart + vi;
             const isCursorRow = globalIdx === cursorRowIdx;
             const before = isCursorRow ? row.text.slice(0, cursorCol) : row.text;
             const cursorChar = isCursorRow ? (row.text[cursorCol] ?? ' ') : '';
             const after = isCursorRow ? row.text.slice(cursorCol + 1) : '';
+            const pad = ' '.repeat(Math.max(0, termWidth - 3 - (2 + row.text.length + (isCursorRow && cursorCol >= row.text.length ? 1 : 0))));
             return (
-              <Text key={vi}>
+              <Text key={vi} backgroundColor="#606060">
                 <Text color="cyan">{globalIdx === 0 ? '>' : ' '} </Text>
                 {before}
                 {isCursorRow && <Text inverse>{cursorChar}</Text>}
                 {after}
+                {pad}
               </Text>
             );
           })
         )}
       </Box>
-      <Text dimColor>{fitText('Enter send · tap tabs/prompt/+N · Ctrl+J new line · PgUp/PgDn scroll · Ctrl+O details · Ctrl+U clear', Math.max(10, termWidth))}</Text>
+      <Text dimColor>{fitText('Enter send · tap tabs/prompt/+N · Ctrl+J new line · PgUp/PgDn/Home/End scroll · Ctrl+O details · Ctrl+U clear', Math.max(10, termWidth))}</Text>
     </Box>
   );
 };
