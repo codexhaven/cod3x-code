@@ -375,6 +375,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     loadMessages(target.messages || []);
     setPicker(null);
     setWidget(null);
+    stopOfflineWatch();
     setProviderForm(null);
     setMode('chat');
     setStatusMessage(`Session ${target.label}: ${target.model || target.provider}`);
@@ -427,6 +428,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     const closed = list[targetIdx];
     list.splice(targetIdx, 1);
     setWidget(null);
+    stopOfflineWatch();
     setSessions(list);
     sessionsRef.current = list;
     if (targetIdx === active) {
@@ -451,6 +453,52 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     return true;
   };
 
+  // --- Offline auto-resume -------------------------------------------------
+  // When a turn aborts on the connectivity preflight, watch for the
+  // connection to return (5s probe cadence, ~10 min cap) and then resend
+  // the EXACT pending prompt automatically — no typed "continue" needed.
+  // The watch dies if the user switches/closes this tab, sends a different
+  // prompt (pendingPromptRef changes), or after the cap. A manual
+  // "continue" also supersedes it (the running turn re-arms on abort).
+  const offlineWatchRef = useRef<{ tabId: number; prompt: string; timer: any; attempts: number } | null>(null);
+  const stopOfflineWatch = () => {
+    const w = offlineWatchRef.current;
+    if (w?.timer) clearTimeout(w.timer);
+    offlineWatchRef.current = null;
+  };
+  const armOfflineWatch = (prompt: string) => {
+    stopOfflineWatch();
+    const tab = sessionsRef.current[activeSessionRef.current];
+    if (!tab) return;
+    const watch: { tabId: number; prompt: string; timer: any; attempts: number } = { tabId: tab.id, prompt, timer: null, attempts: 0 };
+    offlineWatchRef.current = watch;
+    const tick = async () => {
+      if (offlineWatchRef.current !== watch) return;
+      watch.attempts += 1;
+      const curTab = sessionsRef.current[activeSessionRef.current];
+      if (!curTab || curTab.id !== watch.tabId || pendingPromptRef.current !== watch.prompt || isThinkingRef.current) {
+        stopOfflineWatch();
+        return;
+      }
+      const probe = await llmFactory.probeReachable().catch(() => ({ reachable: false, detail: '' }));
+      if (offlineWatchRef.current !== watch) return;
+      if (probe.reachable) {
+        stopOfflineWatch();
+        setStatusMessage('Connection back — resuming your prompt');
+        sendMessage('Connection restored — resuming your prompt automatically.', 'system');
+        void handleSendMessageRef.current?.(watch.prompt);
+        return;
+      }
+      if (watch.attempts >= 120) {
+        stopOfflineWatch();
+        setStatusMessage('Still offline — type "continue" when the connection is back');
+        return;
+      }
+      watch.timer = setTimeout(tick, 5000);
+    };
+    watch.timer = setTimeout(tick, 5000);
+  };
+
   // --- Persisted tabs: survive kills/restarts ---------------------------
   // Save on every meaningful change (messages, tab switch/create, turn
   // start/finish). Atomic tmp+rename inside savePersistedTabs means a
@@ -467,8 +515,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 
   // Restore resurfaced tabs once, before the user starts typing: tabs,
   // labels, per-tab provider/model, conversations — and any tab whose
-  // turn was in flight when the process died gets an interrupted marker
-  // + a visible continuation notice (typed 'continue' resumes it).
+  // turn was in flight when the process died is landed on and AUTO-RESUMED
+  // with its preserved evidence (no typed 'continue' needed). Further
+  // interrupted tabs keep their pending prompt for a manual 'continue'.
   const restoredRef = useRef(false);
   useEffect(() => {
     if (restoredRef.current) return;
@@ -494,20 +543,28 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     tabs.push(fresh);
     setSessions(tabs);
     sessionsRef.current = tabs;
-    const idx = tabs.length - 1; // land on the fresh tab; old tabs resurface beside it
+    const interrupted = tabs.filter((t) => t.pendingPrompt);
+    const autoTab = interrupted[0];
+    // Land on the fresh tab — unless a tab was interrupted mid-work, then
+    // land on it and auto-resume below (its pendingEvidence rides along).
+    const idx = autoTab ? tabs.indexOf(autoTab) : tabs.length - 1;
     const target = tabs[idx];
     try { llmFactory.setPrimary(target.provider as any); } catch { /* keep current */ }
     config.ai.model = target.model || '';
     setActiveSessionIdx(idx);
     activeSessionRef.current = idx;
     loadMessages(target.messages || []);
-    const interrupted = tabs.filter((t) => t.pendingPrompt);
     if (interrupted.length) {
       const names = interrupted.map((t) => t.label).join(', ');
+      const others = interrupted.slice(1).map((t) => t.label);
       setTimeout(() => {
-        sendMessage(`Session restored after restart — ${names} had work in flight when Cod3x was killed (${(interrupted[0].pendingEvidence || []).length} tool result(s) preserved). Type "continue" on that tab to resume "${(interrupted[0].pendingPrompt || '').slice(0, 80)}" from where it stopped — with its evidence, not from scratch.`, 'system');
+        sendMessage(`Session restored after restart — ${names} had work in flight when Cod3x was killed (${(interrupted[0].pendingEvidence || []).length} tool result(s) preserved). Auto-resuming ${autoTab.label} now${others.length ? `; ${others.join(', ')} also interrupted — switch to that tab and type "continue" to resume it` : ''} — from where it stopped, with its evidence, not from scratch.`, 'system');
       }, 50);
-      setStatusMessage(`Restored ${tabs.length - 1} session tab(s) + new — ${names} interrupted`);
+      setStatusMessage(`Restored ${tabs.length - 1} session tab(s) — auto-resuming ${autoTab.label}`);
+      // Auto-continue: run the interrupted prompt through the same
+      // 'continue' resume path a typed "continue" would take (evidence
+      // included). If still offline, the preflight arms the watcher.
+      setTimeout(() => { void handleSendMessageRef.current?.('continue'); }, 400);
     } else {
       setStatusMessage(`Restored ${tabs.length - 1} session tab(s) + new`);
     }
@@ -890,10 +947,12 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
       const probe = await llmFactory.probeReachable();
       if (!probe.reachable) {
         setIsThinking(false);
-        setStatusMessage('Offline — nothing run');
-        sendMessage(`No internet connection — ${probe.detail} unreachable. Nothing was run and no tools were called. Reconnect, then type "continue" and this prompt will send.`, 'system');
+        setStatusMessage('Offline — watching for connection…');
+        sendMessage(`No internet connection — ${probe.detail} unreachable. Nothing was run and no tools were called. I'll auto-send this prompt when the connection comes back (or type "continue" to retry now).`, 'system');
+        armOfflineWatch(content);
         return;
       }
+      stopOfflineWatch();
 
       try {
         // Check for file references (@file syntax)
