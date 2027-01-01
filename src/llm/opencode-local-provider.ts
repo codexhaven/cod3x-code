@@ -16,6 +16,12 @@
  *   best suited to chat/Q&A style prompts from Cod3x.
  * - Binary override: COD3X_OPENCODE_BIN; default model override:
  *   COD3X_OPENCODE_MODEL.
+ * - Self-provisioning: if no `opencode` is on PATH, Cod3x installs the
+ *   official binary on first use — the user never has to install OpenCode
+ *   separately. On Termux/Android that is `pkg install -y opencode`
+ *   (the GitHub linux binary is glibc and won't run on Android); elsewhere
+ *   the GitHub release (anomalyco/opencode, SHA256SUMS-verified) lands in
+ *   ~/.cod3x/bin. COD3X_OPENCODE_NO_PROVISION=1 opts out.
  * - Server handling: each run passes `--standalone`, which starts a
  *   private throwaway `opencode serve` for that invocation — no server
  *   needs to be running beforehand. Set COD3X_OPENCODE_SERVER=http://…
@@ -26,9 +32,36 @@
  */
 
 import { execFile, spawn, type ChildProcess } from 'child_process';
+import fs from 'fs/promises';
+import fsSync from 'fs';
+import path from 'path';
+import os from 'os';
+import crypto from 'crypto';
 import { LLMProvider, ChatMessage, LLMOptions, Logger } from '@codex-types/index';
 
 const DEFAULT_MODEL = 'opencode/muse-ember-1.1-free';
+const OPENCODE_REPO = 'anomalyco/opencode';
+const OPENCODE_API = `https://api.github.com/repos/${OPENCODE_REPO}/releases/latest`;
+
+/** Map this platform/arch to a release asset filename, or null if unsupported. */
+export function releaseAssetFor(platform: string = process.platform, arch: string = process.arch): string | null {
+  const a = arch === 'arm64' ? 'arm64' : arch === 'x64' ? 'x64' : null;
+  if (!a) return null;
+  if (platform === 'linux' || platform === 'android') return `opencode-linux-${a}.tar.gz`;
+  if (platform === 'darwin') return `opencode-darwin-${a}.zip`;
+  if (platform === 'win32') return `opencode-windows-${a}.zip`;
+  return null;
+}
+
+/** Managed binary location: ~/.cod3x/bin/opencode (portable data/ handled by caller via COD3X_OPENCODE_BIN). */
+export function managedBinPath(): string {
+  const name = process.platform === 'win32' ? 'opencode.exe' : 'opencode';
+  return path.join(os.homedir(), '.cod3x', 'bin', name);
+}
+
+function sha256Hex(data: Buffer): string {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
 
 /** Extract trimmed assistant text parts from `opencode run --format json` stdout. */
 export function extractTextParts(stdout: string): string[] {
@@ -67,10 +100,140 @@ export class OpencodeLocalProvider implements LLMProvider {
   private serverChild: ChildProcess | null = null;
   private serverUrl: string | null = null;
   private serverReady: Promise<boolean> | null = null;
+  private binExplicit: boolean;
+  private provisionPromise: Promise<string> | null = null;
 
   constructor(bin?: string, logger?: Logger) {
-    this.bin = bin || process.env.COD3X_OPENCODE_BIN || 'opencode';
+    const explicit = bin || process.env.COD3X_OPENCODE_BIN || '';
+    this.binExplicit = !!explicit;
+    // Default to the managed path when it exists; otherwise 'opencode' on
+    // PATH. ensureBinary() re-resolves (and provisions) before every run.
+    this.bin = explicit || (fsSync.existsSync(managedBinPath()) ? managedBinPath() : 'opencode');
     this.logger = logger || console as unknown as Logger;
+  }
+
+  private async binWorks(p: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      execFile(p, ['--version'], { timeout: 5000 }, (err) => resolve(!err));
+    });
+  }
+
+  /**
+   * Resolve a runnable opencode binary:
+   * 1. explicit COD3X_OPENCODE_BIN / constructor arg (as-is, never overwritten)
+   * 2. managed ~/.cod3x/bin/opencode if it works
+   * 3. `opencode` on PATH if it works
+   * 4. download the official release (SHA256SUMS-verified) into ~/.cod3x/bin
+   * Returns the path, or throws with install guidance.
+   */
+  async ensureBinary(): Promise<string> {
+    if (this.binExplicit) return this.bin;
+    if (await this.binWorks(this.bin)) return this.bin;
+    const managed = managedBinPath();
+    if (this.bin !== managed && fsSync.existsSync(managed) && (await this.binWorks(managed))) {
+      this.bin = managed;
+      return this.bin;
+    }
+    if (this.bin !== 'opencode' && (await this.binWorks('opencode'))) {
+      this.bin = 'opencode';
+      return this.bin;
+    }
+    if (process.env.COD3X_OPENCODE_NO_PROVISION === '1') {
+      throw new Error('opencode binary not found on PATH and provisioning is disabled (COD3X_OPENCODE_NO_PROVISION=1). Install OpenCode (https://opencode.ai) or set COD3X_OPENCODE_BIN.');
+    }
+    if (!this.provisionPromise) this.provisionPromise = this.provision().catch((e) => { this.provisionPromise = null; throw e; });
+    return this.provisionPromise;
+  }
+
+  /**
+   * Termux route: the upstream linux tarball is a glibc binary and cannot
+   * run on Android, so on Termux/Android provisioning means the distro
+   * package (`pkg install -y opencode`), which puts a working binary on
+   * PATH. Returns the resolved path, or null to fall through to download.
+   */
+  private async provisionTermux(): Promise<string | null> {
+    const isTermux = process.platform === 'android' || !!process.env.TERMUX_VERSION;
+    if (!isTermux) return null;
+    const log = (m: string) => { try { this.logger.info?.(m); } catch { /* ignore */ } };
+    log('opencode not found on Termux — installing via pkg (one-time)…');
+    await new Promise<void>((resolveP, rejectP) => {
+      execFile('pkg', ['install', '-y', 'opencode'], { timeout: 600000, maxBuffer: 16 * 1024 * 1024 }, (err) => (err ? rejectP(err) : resolveP()));
+    });
+    if (await this.binWorks('opencode')) { this.bin = 'opencode'; return 'opencode'; }
+    const managed = managedBinPath();
+    if (fsSync.existsSync(managed) && (await this.binWorks(managed))) { this.bin = managed; return managed; }
+    throw new Error('pkg install finished but `opencode` still does not run. Check `pkg install -y opencode` manually, or set COD3X_OPENCODE_BIN.');
+  }
+
+  /** Install the official binary: Termux package first, else verified download. */
+  private async provision(): Promise<string> {
+    const viaPkg = await this.provisionTermux();
+    if (viaPkg) return viaPkg;
+    const asset = releaseAssetFor();
+    if (!asset) throw new Error(`Cannot provision OpenCode: unsupported platform ${process.platform}/${process.arch}. Install OpenCode manually (https://opencode.ai) or set COD3X_OPENCODE_BIN.`);
+    const log = (m: string) => { try { this.logger.info?.(m); } catch { /* ignore */ } };
+    log(`opencode not found — downloading ${asset} from ${OPENCODE_REPO} (one-time, ~130 MB)…`);
+
+    const releaseRes = await fetch(OPENCODE_API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cod3x' }, signal: AbortSignal.timeout(30000) });
+    if (!releaseRes.ok) throw new Error(`Provisioning failed: GitHub release lookup HTTP ${releaseRes.status}`);
+    const release: any = await releaseRes.json();
+    const tag: string = release.tag_name || '';
+    const assets: any[] = Array.isArray(release.assets) ? release.assets : [];
+    const assetEntry = assets.find((a) => a.name === asset);
+    const sumsEntry = assets.find((a) => a.name === 'SHA256SUMS');
+    if (!tag || !assetEntry?.browser_download_url || !sumsEntry?.browser_download_url) {
+      throw new Error(`Provisioning failed: release ${tag || '(unknown)'} is missing ${asset} or SHA256SUMS.`);
+    }
+
+    const sumsRes = await fetch(sumsEntry.browser_download_url, { signal: AbortSignal.timeout(30000) });
+    if (!sumsRes.ok) throw new Error(`Provisioning failed: SHA256SUMS download HTTP ${sumsRes.status}`);
+    const sumsText = await sumsRes.text();
+    const expected = sumsText.split('\n')
+      .map((l) => l.trim().split(/\s+/))
+      .find(([, name]) => name === asset)?.[0]?.toLowerCase();
+    if (!expected) throw new Error(`Provisioning failed: no checksum entry for ${asset} in SHA256SUMS.`);
+
+    const res = await fetch(assetEntry.browser_download_url, { redirect: 'follow', signal: AbortSignal.timeout(600000) });
+    if (!res.ok || !res.body) throw new Error(`Provisioning failed: ${asset} download HTTP ${res.status}`);
+    const chunks: Buffer[] = [];
+    for await (const chunk of res.body as any) chunks.push(Buffer.from(chunk));
+    const buf = Buffer.concat(chunks);
+    const actual = sha256Hex(buf);
+    if (actual !== expected) {
+      throw new Error(`Provisioning failed: checksum mismatch for ${asset} (expected ${expected.slice(0, 12)}…, got ${actual.slice(0, 12)}…). Refusing to install.`);
+    }
+    log(`Checksum verified (${asset}, ${(buf.length / 1048576).toFixed(0)} MB). Installing…`);
+
+    const dest = managedBinPath();
+    const dir = path.dirname(dest);
+    await fs.mkdir(dir, { recursive: true });
+    const archivePath = path.join(dir, `.download-${asset}`);
+    await fs.writeFile(archivePath, buf);
+    try {
+      if (asset.endsWith('.tar.gz')) {
+        await new Promise<void>((resolveP, rejectP) => {
+          execFile('tar', ['-xzf', archivePath, '-C', dir], (err) => (err ? rejectP(err) : resolveP()));
+        });
+      } else if (asset.endsWith('.zip')) {
+        await new Promise<void>((resolveP, rejectP) => {
+          execFile('unzip', ['-o', archivePath, '-d', dir], (err) => (err ? rejectP(err) : resolveP()));
+        });
+      } else {
+        throw new Error(`Unsupported archive type: ${asset}`);
+      }
+    } finally {
+      await fs.rm(archivePath, { force: true }).catch(() => {});
+    }
+    const installed = [dest, path.join(dir, 'opencode')].find((p) => fsSync.existsSync(p)) || dest;
+    if (process.platform !== 'win32') {
+      try { await fs.chmod(installed, 0o755); } catch { /* best-effort */ }
+    }
+    if (!(await this.binWorks(installed))) {
+      throw new Error(`Provisioning installed ${installed} but it does not run on this platform. Install OpenCode manually (https://opencode.ai) or set COD3X_OPENCODE_BIN.`);
+    }
+    this.bin = installed;
+    log(`OpenCode provisioned at ${installed}.`);
+    return installed;
   }
 
   /**
@@ -96,8 +259,10 @@ export class OpencodeLocalProvider implements LLMProvider {
         if (await this.probeServer(candidate)) { this.serverUrl = candidate; return true; }
       }
       const port = 4096;
+      let bin: string;
+      try { bin = await this.ensureBinary(); } catch { return false; }
       try {
-        this.serverChild = spawn(this.bin, ['serve', '--hostname', '127.0.0.1', '--port', String(port)], { stdio: 'ignore', detached: false });
+        this.serverChild = spawn(bin, ['serve', '--hostname', '127.0.0.1', '--port', String(port)], { stdio: 'ignore', detached: false });
         this.serverChild.on('error', () => { /* surfaced via probe failures */ });
       } catch { return false; }
       for (let i = 0; i < 30; i++) {
@@ -134,9 +299,18 @@ export class OpencodeLocalProvider implements LLMProvider {
   }
 
   async isAvailable(): Promise<boolean> {
-    return new Promise((resolve) => {
-      execFile(this.bin, ['--version'], { timeout: 5000 }, (err) => resolve(!err));
-    });
+    // Cheap probe only (PATH/managed hit) — provisioning a ~130 MB binary
+    // during a startup sweep would stall the TUI. ensureBinary() in chat()
+    // is where first-use provisioning happens.
+    // An explicitly configured binary is authoritative: if it does not
+    // run, report unavailable rather than silently falling back to a
+    // different opencode that happens to be on PATH.
+    if (this.binExplicit) return this.binWorks(this.bin);
+    if (await this.binWorks(this.bin)) return true;
+    const managed = managedBinPath();
+    if (this.bin !== managed && fsSync.existsSync(managed)) return this.binWorks(managed);
+    if (this.bin !== 'opencode') return this.binWorks('opencode');
+    return false;
   }
 
   private flatten(messages: ChatMessage[]): string {
@@ -147,6 +321,7 @@ export class OpencodeLocalProvider implements LLMProvider {
   }
 
   async chat(messages: ChatMessage[], options?: LLMOptions): Promise<string> {
+    const bin = await this.ensureBinary();
     const model = this.modelFor(options?.model);
     const prompt = this.flatten(messages);
     // Server routing: an explicit COD3X_OPENCODE_SERVER URL (or a spawned
@@ -161,7 +336,7 @@ export class OpencodeLocalProvider implements LLMProvider {
     }
     return new Promise((resolve, reject) => {
       const child = execFile(
-        this.bin,
+        bin,
         ['run', ...serverArgs, '--format', 'json', '-m', model, prompt],
         { timeout: 300000, maxBuffer: 16 * 1024 * 1024 },
         (err, stdout) => {

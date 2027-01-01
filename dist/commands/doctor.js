@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { execFileSync } from 'child_process';
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import { PlatformDetector } from '../platform/detector.js';
 export const doctorCommand = {
     name: 'doctor',
@@ -36,13 +37,23 @@ export const doctorCommand = {
         catch {
             checks.push({ name: 'Git', status: 'warn', message: 'Not installed' });
         }
-        // OpenCode binary (local provider)
+        // OpenCode binary (local provider). Cod3x self-provisions the official
+        // release into ~/.cod3x/bin on first use, so "not found" is informational.
         try {
             const v = execFileSync('opencode', ['--version'], { encoding: 'utf-8', timeout: 5000 }).trim();
             checks.push({ name: 'OpenCode', status: 'ok', message: `${v} (opencode-local: --standalone by default, no serve needed; COD3X_OPENCODE_SERVER reuses/spawns one)` });
         }
         catch {
-            checks.push({ name: 'OpenCode', status: 'warn', message: 'Not found on PATH — install OpenCode or use the opencode-local provider with COD3X_OPENCODE_BIN' });
+            let managed = '';
+            try {
+                const { managedBinPath } = await import('../llm/opencode-local-provider.js');
+                managed = managedBinPath();
+            }
+            catch { /* ignore */ }
+            const hasManaged = managed && fsSync.existsSync(managed);
+            checks.push(hasManaged
+                ? { name: 'OpenCode', status: 'ok', message: `provisioned binary at ${managed} (not on PATH — opencode-local uses it automatically)` }
+                : { name: 'OpenCode', status: 'warn', message: 'Not on PATH — Cod3x will download the official binary to ~/.cod3x/bin on first opencode-local use (COD3X_OPENCODE_NO_PROVISION=1 disables), or set COD3X_OPENCODE_BIN' });
         }
         // Custom OpenAI-compatible endpoint (the default provider)
         const customBase = process.env.COD3X_CUSTOM_BASE_URL || 'http://localhost:11434/v1';
