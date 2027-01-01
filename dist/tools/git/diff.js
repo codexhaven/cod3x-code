@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
 export const definition = {
     name: 'git_diff',
@@ -18,21 +18,21 @@ export const definition = {
             const to = params.to;
             const filePath = params.path;
             const stat = params.stat === true;
-            let cmd = 'git diff';
+            const args = ['diff'];
             if (from)
-                cmd += ` ${from}`;
+                args.push(from);
             if (to)
-                cmd += ` ${to}`;
+                args.push(to);
             if (stat)
-                cmd += ' --stat';
+                args.push('--stat');
             // Directory path = repo to diff in (see git_log); file path = pathspec.
             if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
                 cwd = filePath;
             }
             else if (filePath) {
-                cmd += ` -- "${filePath}"`;
+                args.push('--', filePath);
             }
-            const output = execSync(cmd, { cwd, encoding: 'utf-8' }).trim();
+            const output = execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();
             return { success: true, output: output || 'No differences' };
         }
         catch (error) {

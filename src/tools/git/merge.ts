@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 export const definition: ToolDefinition = {
   name: 'git_merge',
@@ -16,8 +16,8 @@ export const definition: ToolDefinition = {
       const branch = params.branch as string;
       const noFF = params.noFastForward === true;
 
-      const cmd = `git merge ${noFF ? '--no-ff ' : ''}"${branch}"`;
-      execSync(cmd, { cwd, encoding: 'utf-8' });
+      const args = noFF ? ['merge', '--no-ff', branch] : ['merge', branch];
+      execFileSync('git', args, { cwd, encoding: 'utf-8' });
 
       return { success: true, output: `Merged: ${branch}` };
     } catch (error: any) {

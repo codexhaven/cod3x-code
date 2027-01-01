@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 export const definition: ToolDefinition = {
   name: 'git_commit',
@@ -21,15 +21,14 @@ export const definition: ToolDefinition = {
       const all = params.all === true;
 
       if (all) {
-        execSync('git add -A', { cwd, encoding: 'utf-8' });
+        execFileSync('git', ['add', '-A'], { cwd, encoding: 'utf-8' });
       } else if (files && files.length > 0) {
-        for (const f of files) {
-          execSync(`git add "${f}"`, { cwd, encoding: 'utf-8' });
-        }
+        execFileSync('git', ['add', '--', ...files.map(String)], { cwd, encoding: 'utf-8' });
       }
 
-      const amendFlag = amend ? ' --amend --no-edit' : '';
-      execSync(`git commit -m "${message.replace(/"/g, '\\"')}"${amendFlag}`, { cwd, encoding: 'utf-8' });
+      const commitArgs = ['commit', '-m', message];
+      if (amend) commitArgs.push('--amend', '--no-edit');
+      execFileSync('git', commitArgs, { cwd, encoding: 'utf-8' });
 
       return {
         success: true,

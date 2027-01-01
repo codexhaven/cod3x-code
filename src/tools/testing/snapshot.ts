@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
 
 export const definition: ToolDefinition = {
@@ -15,12 +15,12 @@ export const definition: ToolDefinition = {
       const action = params.action as string;
       const pattern = params.pattern || '';
       
-      let cmd = '';
-      if (action === 'update') cmd = `npx jest ${pattern} -u`;
-      else if (action === 'remove') cmd = `npx jest ${pattern} --updateSnapshot=false`;
-      else cmd = `npx jest ${pattern}`;
-      
-      const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+      const args = ['jest'];
+      if (pattern) args.push(String(pattern));
+      if (action === 'update') args.push('-u');
+      else if (action === 'remove') args.push('--updateSnapshot=false');
+
+      const output = execFileSync('npx', args, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
       return { success: true, output };
     } catch (error: any) {
       return { success: false, output: error.stdout?.toString() || '', error: error.stderr?.toString() || error.message };

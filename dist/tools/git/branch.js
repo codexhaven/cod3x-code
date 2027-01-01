@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'git_branch',
     description: 'List, create, or delete branches',
@@ -18,16 +18,16 @@ export const definition = {
             const list = params.list !== false;
             const remote = params.remote === true;
             if (name) {
-                execSync(`git branch "${name}"`, { cwd, encoding: 'utf-8' });
+                execFileSync('git', ['branch', name], { cwd, encoding: 'utf-8' });
                 return { success: true, output: `Created branch: ${name}` };
             }
             if (del) {
-                execSync(`git branch -D "${del}"`, { cwd, encoding: 'utf-8' });
+                execFileSync('git', ['branch', '-D', del], { cwd, encoding: 'utf-8' });
                 return { success: true, output: `Deleted branch: ${del}` };
             }
             if (list) {
-                const flag = remote ? '-a' : '';
-                const output = execSync(`git branch ${flag}`, { cwd, encoding: 'utf-8' }).trim();
+                const args = remote ? ['branch', '-a'] : ['branch'];
+                const output = execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();
                 return { success: true, output: output || 'No branches' };
             }
             return { success: true, output: 'No operation specified' };

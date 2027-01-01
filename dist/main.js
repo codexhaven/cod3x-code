@@ -223,6 +223,8 @@ program
                 void configLoader.saveSandbox(enabled, root).catch(() => { });
             }, onPersistMcpServers: (servers) => {
                 void configLoader.saveMcpServers(servers).catch(() => { });
+            }, onPersistAlwaysAllow: (tools) => {
+                void configLoader.saveAlwaysAllowTools(tools).catch(() => { });
             } }), { exitOnCtrlC: false });
         void ink;
     }
@@ -419,6 +421,8 @@ program
                 void configLoader.saveAiSelection(config.ai.provider, config.ai.model).catch(() => { });
             }, onPersistMcpServers: (servers) => {
                 void configLoader.saveMcpServers(servers).catch(() => { });
+            }, onPersistAlwaysAllow: (tools) => {
+                void configLoader.saveAlwaysAllowTools(tools).catch(() => { });
             } }), { exitOnCtrlC: false });
         void ink;
     }

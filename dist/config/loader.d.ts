@@ -58,6 +58,14 @@ export declare class ConfigLoader {
     localConfigFilePath(): string;
     /** Persist MCP servers to Level-2 local config, preserving other keys. */
     saveMcpServers(servers: any[]): Promise<void>;
+    /**
+     * Persisted "allow always" tool approvals from Level-2 config.local.json
+     * ({permissions:{alwaysAllowTools:[...]}}). Merged into
+     * config.permissions.alwaysAllowTools on load (union with other levels).
+     */
+    persistedAlwaysAllowTools(): string[];
+    /** Persist "allow always" tool approvals to Level-2 local config. */
+    saveAlwaysAllowTools(tools: string[]): Promise<void>;
     /** Persist sandbox on/off + root to Level-2 local config (best-effort). */
     saveSandbox(enabled: boolean, root: string): Promise<void>;
     /**

@@ -111,6 +111,8 @@ interface Cod3xAppProps {
   /** Persist sandbox on/off + root across restarts (best-effort). */
   onPersistSandbox?: (enabled: boolean, root: string) => void;
   onPersistMcpServers?: (servers: any[]) => void;
+  /** Persist "Allow always" tool approvals across restarts (best-effort). */
+  onPersistAlwaysAllow?: (tools: string[]) => void;
   /** Loaded skills (for use_skill + catalog). */
   skills?: any[];
   skillsMap?: Record<string, { description: string; body: string; path: string }>;
@@ -131,6 +133,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   onPersistAiSelection,
   onPersistSandbox,
   onPersistMcpServers,
+  onPersistAlwaysAllow,
   skills,
   skillsMap,
   skillsDoc,
@@ -639,6 +642,17 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const persistAiSelection = useCallback(() => {
     try { onPersistAiSelection?.(); } catch { /* persistence is best-effort */ }
   }, [onPersistAiSelection]);
+
+  // "Allow always" approvals (chosen at the tool prompt) persist across
+  // restarts via config.local.json. The registry updates
+  // config.permissions.alwaysAllowTools in place and calls this hook
+  // through a global gesetzt by main... (wired below per render).
+  useEffect(() => {
+    (globalThis as any).__cod3xPersistAlwaysAllow = (tools: string[]) => {
+      try { onPersistAlwaysAllow?.(tools); } catch { /* best-effort */ }
+    };
+    return () => { delete (globalThis as any).__cod3xPersistAlwaysAllow; };
+  }, [onPersistAlwaysAllow]);
 
   // After a provider switch, fetch that provider's model list and adopt
   // its first model if the persisted model doesn't belong to it (provider

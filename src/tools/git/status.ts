@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 export const definition: ToolDefinition = {
   name: 'git_status',
@@ -12,8 +12,8 @@ export const definition: ToolDefinition = {
   handler: async (params, context): Promise<any> => {
     try {
       const cwd = (params.path as string) || context.cwd;
-      const branch = execSync('git branch --show-current', { cwd, encoding: 'utf-8' }).trim();
-      const status = execSync('git status --short', { cwd, encoding: 'utf-8' }).trim();
+      const branch = execFileSync('git', ['branch', '--show-current'], { cwd, encoding: 'utf-8' }).trim();
+      const status = execFileSync('git', ['status', '--short'], { cwd, encoding: 'utf-8' }).trim();
       
       const staged: string[] = [];
       const modified: string[] = [];

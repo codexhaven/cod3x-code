@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
 
 export const definition: ToolDefinition = {
@@ -21,18 +21,19 @@ export const definition: ToolDefinition = {
       const author = params.author as string | undefined;
       const since = params.since as string | undefined;
 
-      let cmd = `git log --oneline -n ${limit}`;
-      if (author) cmd += ` --author="${author}"`;
-      if (since) cmd += ` --since="${since}"`;
+      const n = Math.max(1, Math.floor(Number(limit) || 20));
+      const args = ['log', '--oneline', '-n', String(n)];
+      if (author) args.push(`--author=${author}`);
+      if (since) args.push(`--since=${since}`);
       // A directory path is the REPO to log (run there) — passing it as a
       // pathspec from a non-repo cwd dies with "not a git repository".
       if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
         cwd = filePath;
       } else if (filePath) {
-        cmd += ` -- "${filePath}"`;
+        args.push('--', filePath);
       }
 
-      const output = execSync(cmd, { cwd, encoding: 'utf-8' }).trim();
+      const output = execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();
       return { success: true, output: output || 'No commits found' };
     } catch (error: any) {
       return { success: false, output: '', error: error.message };

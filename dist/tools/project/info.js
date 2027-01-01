@@ -21,8 +21,8 @@ export const definition = {
             }
             // Git info
             try {
-                const { execSync } = await import('child_process');
-                const branch = execSync('git branch --show-current', { cwd, encoding: 'utf-8' }).trim();
+                const { execFileSync } = await import('child_process');
+                const branch = execFileSync('git', ['branch', '--show-current'], { cwd: context.cwd, encoding: 'utf-8' }).trim();
                 output += `  Git branch: ${branch}\n`;
             }
             catch {

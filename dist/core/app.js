@@ -79,7 +79,7 @@ function summarizeToolCall(name, params) {
         return name;
     return `${name}: ${s.length > 90 ? s.slice(0, 90) + '…' : s}`;
 }
-export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, onPersistSandbox, onPersistMcpServers, skills, skillsMap, skillsDoc, }) => {
+export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex, memory, mcpManager, agentOrchestrator, llmFactory, platform, onPersistAiSelection, onPersistSandbox, onPersistMcpServers, onPersistAlwaysAllow, skills, skillsMap, skillsDoc, }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
     const [, setSizeTick] = useState(0);
@@ -620,6 +620,19 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         }
         catch { /* persistence is best-effort */ }
     }, [onPersistAiSelection]);
+    // "Allow always" approvals (chosen at the tool prompt) persist across
+    // restarts via config.local.json. The registry updates
+    // config.permissions.alwaysAllowTools in place and calls this hook
+    // through a global gesetzt by main... (wired below per render).
+    useEffect(() => {
+        globalThis.__cod3xPersistAlwaysAllow = (tools) => {
+            try {
+                onPersistAlwaysAllow?.(tools);
+            }
+            catch { /* best-effort */ }
+        };
+        return () => { delete globalThis.__cod3xPersistAlwaysAllow; };
+    }, [onPersistAlwaysAllow]);
     // After a provider switch, fetch that provider's model list and adopt
     // its first model if the persisted model doesn't belong to it (provider
     // supersedes model — no stale NVIDIA ids under OpenAI, etc.).

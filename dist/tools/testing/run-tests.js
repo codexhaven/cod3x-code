@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability.js';
 export const definition = {
     name: 'run_tests',
@@ -12,25 +12,41 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
-            let cmd = '';
             const framework = params.framework;
             const testPath = params.path;
+            const cov = params.coverage === true;
+            let bin = 'npx';
+            let args = [];
             if (framework === 'pytest' || (!framework && testPath?.endsWith('.py'))) {
-                cmd = `pytest ${testPath || ''}${params.coverage ? ' --cov' : ''}`;
+                bin = 'pytest';
+                args = testPath ? [testPath] : [];
+                if (cov)
+                    args.push('--cov');
             }
             else if (framework === 'go-test') {
-                cmd = `go test ${testPath || './...'}${params.coverage ? ' -cover' : ''}`;
+                bin = 'go';
+                args = ['test', testPath || './...'];
+                if (cov)
+                    args.push('-cover');
             }
             else if (framework === 'vitest' || (!framework && testPath?.includes('vitest'))) {
-                cmd = `npx vitest run ${testPath || ''}${params.coverage ? ' --coverage' : ''}`;
+                args = ['vitest', 'run'];
+                if (testPath)
+                    args.push(testPath);
+                if (cov)
+                    args.push('--coverage');
             }
             else {
-                cmd = `npx jest ${testPath || ''}${params.coverage ? ' --coverage' : ''}`;
+                args = ['jest'];
+                if (testPath)
+                    args.push(testPath);
+                if (cov)
+                    args.push('--coverage');
             }
-            const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+            const chk = await ensureBinary(bin, context.platform.isTermux);
             if (!chk.ok)
                 return { success: false, output: '', error: chk.message };
-            const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+            const output = execFileSync(bin, args, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
             return { success: true, output: output || 'Tests passed' };
         }
         catch (error) {

@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'snapshot_test',
     description: 'Manage Jest/Vitest snapshots (update, remove, test)',
@@ -12,14 +12,14 @@ export const definition = {
         try {
             const action = params.action;
             const pattern = params.pattern || '';
-            let cmd = '';
+            const args = ['jest'];
+            if (pattern)
+                args.push(String(pattern));
             if (action === 'update')
-                cmd = `npx jest ${pattern} -u`;
+                args.push('-u');
             else if (action === 'remove')
-                cmd = `npx jest ${pattern} --updateSnapshot=false`;
-            else
-                cmd = `npx jest ${pattern}`;
-            const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+                args.push('--updateSnapshot=false');
+            const output = execFileSync('npx', args, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
             return { success: true, output };
         }
         catch (error) {

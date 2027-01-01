@@ -250,6 +250,9 @@ program
           onPersistMcpServers={(servers) => {
             void configLoader.saveMcpServers(servers).catch(() => {});
           }}
+          onPersistAlwaysAllow={(tools) => {
+            void configLoader.saveAlwaysAllowTools(tools).catch(() => {});
+          }}
         />,
         { exitOnCtrlC: false },
       );
@@ -473,6 +476,9 @@ program
           }}
           onPersistMcpServers={(servers) => {
             void configLoader.saveMcpServers(servers).catch(() => {});
+          }}
+          onPersistAlwaysAllow={(tools) => {
+            void configLoader.saveAlwaysAllowTools(tools).catch(() => {});
           }}
         />,
         { exitOnCtrlC: false },

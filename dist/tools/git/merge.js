@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'git_merge',
     description: 'Merge branches with conflict detection',
@@ -13,8 +13,8 @@ export const definition = {
             const cwd = context.cwd;
             const branch = params.branch;
             const noFF = params.noFastForward === true;
-            const cmd = `git merge ${noFF ? '--no-ff ' : ''}"${branch}"`;
-            execSync(cmd, { cwd, encoding: 'utf-8' });
+            const args = noFF ? ['merge', '--no-ff', branch] : ['merge', branch];
+            execFileSync('git', args, { cwd, encoding: 'utf-8' });
             return { success: true, output: `Merged: ${branch}` };
         }
         catch (error) {

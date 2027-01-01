@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'git_status',
     description: 'Show git status: branch, staged, modified, untracked files',
@@ -10,8 +10,8 @@ export const definition = {
     handler: async (params, context) => {
         try {
             const cwd = params.path || context.cwd;
-            const branch = execSync('git branch --show-current', { cwd, encoding: 'utf-8' }).trim();
-            const status = execSync('git status --short', { cwd, encoding: 'utf-8' }).trim();
+            const branch = execFileSync('git', ['branch', '--show-current'], { cwd, encoding: 'utf-8' }).trim();
+            const status = execFileSync('git', ['status', '--short'], { cwd, encoding: 'utf-8' }).trim();
             const staged = [];
             const modified = [];
             const untracked = [];

@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from './path-guard.js';
 export const definition = {
     name: 'copy_file',
     description: 'Copy files with automatic directory creation',
@@ -13,6 +14,10 @@ export const definition = {
         try {
             const src = path.resolve(context.cwd, params.source);
             const dest = path.resolve(context.cwd, params.destination);
+            if (!isAllowedPath(context, src))
+                return { success: false, output: '', error: outsideAllowedMessage(String(params.source)) };
+            if (!isAllowedPath(context, dest))
+                return { success: false, output: '', error: outsideAllowedMessage(String(params.destination)) };
             await fs.mkdir(path.dirname(dest), { recursive: true });
             await fs.copyFile(src, dest);
             return { success: true, output: `Copied: ${params.source} -> ${params.destination}` };

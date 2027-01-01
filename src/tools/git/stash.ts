@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 export const definition: ToolDefinition = {
   name: 'git_stash',
@@ -19,19 +19,19 @@ export const definition: ToolDefinition = {
       const list = params.list === true;
 
       if (pop) {
-        execSync('git stash pop', { cwd, encoding: 'utf-8' });
+        execFileSync('git', ['stash', 'pop'], { cwd, encoding: 'utf-8' });
         return { success: true, output: 'Stash popped' };
       }
       if (list) {
-        const output = execSync('git stash list', { cwd, encoding: 'utf-8' }).trim();
+        const output = execFileSync('git', ['stash', 'list'], { cwd, encoding: 'utf-8' }).trim();
         return { success: true, output: output || 'No stashes' };
       }
       if (message) {
-        execSync(`git stash push -m "${message}"`, { cwd, encoding: 'utf-8' });
+        execFileSync('git', ['stash', 'push', '-m', message], { cwd, encoding: 'utf-8' });
         return { success: true, output: `Stashed: ${message}` };
       }
 
-      execSync('git stash', { cwd, encoding: 'utf-8' });
+      execFileSync('git', ['stash'], { cwd, encoding: 'utf-8' });
       return { success: true, output: 'Changes stashed' };
     } catch (error: any) {
       return { success: false, output: '', error: error.message };

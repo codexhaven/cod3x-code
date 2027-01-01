@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'git_remote',
     description: 'Manage remote repositories',
@@ -16,18 +16,18 @@ export const definition = {
             const name = params.name;
             const url = params.url;
             if (action === 'add' && name && url) {
-                execSync(`git remote add "${name}" "${url}"`, { cwd, encoding: 'utf-8' });
+                execFileSync('git', ['remote', 'add', name, url], { cwd, encoding: 'utf-8' });
                 return { success: true, output: `Added remote: ${name} -> ${url}` };
             }
             if (action === 'remove' && name) {
-                execSync(`git remote remove "${name}"`, { cwd, encoding: 'utf-8' });
+                execFileSync('git', ['remote', 'remove', name], { cwd, encoding: 'utf-8' });
                 return { success: true, output: `Removed remote: ${name}` };
             }
             if (action === 'set-url' && name && url) {
-                execSync(`git remote set-url "${name}" "${url}"`, { cwd, encoding: 'utf-8' });
+                execFileSync('git', ['remote', 'set-url', name, url], { cwd, encoding: 'utf-8' });
                 return { success: true, output: `Updated remote: ${name} -> ${url}` };
             }
-            const output = execSync('git remote -v', { cwd, encoding: 'utf-8' }).trim();
+            const output = execFileSync('git', ['remote', '-v'], { cwd, encoding: 'utf-8' }).trim();
             return { success: true, output: output || 'No remotes configured' };
         }
         catch (error) {

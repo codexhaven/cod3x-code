@@ -206,6 +206,29 @@ export class ConfigLoader {
         existing.mcp = { ...(existing.mcp || {}), servers };
         await fs.writeFile(file, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
     }
+    /**
+     * Persisted "allow always" tool approvals from Level-2 config.local.json
+     * ({permissions:{alwaysAllowTools:[...]}}). Merged into
+     * config.permissions.alwaysAllowTools on load (union with other levels).
+     */
+    persistedAlwaysAllowTools() {
+        const list = this.config.permissions?.alwaysAllowTools;
+        return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+    }
+    /** Persist "allow always" tool approvals to Level-2 local config. */
+    async saveAlwaysAllowTools(tools) {
+        const dir = this.dataHome;
+        await fs.mkdir(dir, { recursive: true });
+        const file = this.localConfigFilePath();
+        let existing = {};
+        try {
+            existing = JSON.parse(await fs.readFile(file, 'utf-8'));
+        }
+        catch { /* create fresh */ }
+        const clean = [...new Set((tools || []).filter((t) => typeof t === 'string' && t.trim()))];
+        existing.permissions = { ...(existing.permissions || {}), alwaysAllowTools: clean };
+        await fs.writeFile(file, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
+    }
     /** Persist sandbox on/off + root to Level-2 local config (best-effort). */
     async saveSandbox(enabled, root) {
         const dir = this.dataHome;

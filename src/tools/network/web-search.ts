@@ -14,7 +14,7 @@
  */
 
 import { ToolDefinition, ToolResult, ToolContext } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import https from 'https';
 
 interface SearchResult { title: string; url: string; snippet: string }
@@ -209,8 +209,9 @@ function parseDuckDuckGoResults(html: string, max: number): Array<{ title: strin
 async function fetchText(context: ToolContext, url: string): Promise<string> {
   if (context.platform.isTermux || context.platform.isMobile) {
     try {
-      const out = execSync(
-        `curl -s -L --max-time 15 -A "Mozilla/5.0" -w "\\nHTTP:%{http_code}" "${url}"`,
+      const out = execFileSync(
+        'curl',
+        ['-s', '-L', '--max-time', '15', '-A', 'Mozilla/5.0', '-w', '\nHTTP:%{http_code}', url],
         { encoding: 'utf-8', timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
       );
       const idx = out.lastIndexOf('\nHTTP:');

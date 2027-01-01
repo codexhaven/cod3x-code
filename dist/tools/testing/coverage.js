@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'coverage_report',
     description: 'Generate and analyze test coverage reports',
@@ -12,14 +12,14 @@ export const definition = {
     handler: async (params, context) => {
         try {
             const format = params.format || 'text';
-            let cmd = 'npx jest --coverage';
+            const args = ['jest', '--coverage'];
             if (format === 'json')
-                cmd += ' --coverageReporters=json';
+                args.push('--coverageReporters=json');
             else if (format === 'html')
-                cmd += ' --coverageReporters=html';
+                args.push('--coverageReporters=html');
             else if (format === 'lcov')
-                cmd += ' --coverageReporters=lcov';
-            const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+                args.push('--coverageReporters=lcov');
+            const output = execFileSync('npx', args, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
             return { success: true, output: output || 'Coverage report generated' };
         }
         catch (error) {

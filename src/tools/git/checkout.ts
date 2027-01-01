@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 export const definition: ToolDefinition = {
   name: 'git_checkout',
@@ -16,8 +16,8 @@ export const definition: ToolDefinition = {
       const branch = params.branch as string;
       const create = params.create === true;
 
-      const cmd = create ? `git checkout -b "${branch}"` : `git checkout "${branch}"`;
-      execSync(cmd, { cwd, encoding: 'utf-8' });
+      const args = create ? ['checkout', '-b', branch] : ['checkout', branch];
+      execFileSync('git', args, { cwd, encoding: 'utf-8' });
 
       return { success: true, output: `Checked out: ${branch}${create ? ' (new)' : ''}` };
     } catch (error: any) {

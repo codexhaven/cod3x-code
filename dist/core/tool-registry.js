@@ -270,15 +270,34 @@ export class ToolRegistry {
         // eval_code, …). This used to test `!this.context.permissions.check` —
         // a function reference, always truthy — so the gate never fired and
         // those tools ran with no approval at all. Now it actually asks:
-        // COD3X_LIMITLESS=1 auto-approves; otherwise the interactive askUser
-        // prompt (when wired) decides, falling back to the permission check.
+        // COD3X_LIMITLESS=1 auto-approves; tools the user previously chose
+        // "Allow always" for (config.permissions.alwaysAllowTools, persisted
+        // in config.local.json) skip the prompt; otherwise the interactive
+        // askUser prompt offers Allow once / Allow always / Deny, falling
+        // back to the permission check when no prompt is wired.
         if (tool.requiresApproval) {
             const isLimitless = process.env.COD3X_LIMITLESS === '1';
-            if (!isLimitless) {
+            const alwaysAllowed = (this.context.config?.permissions?.alwaysAllowTools || []).includes(name);
+            if (!isLimitless && !alwaysAllowed) {
                 let approved = false;
                 if (typeof this.context.askUser === 'function') {
-                    const choice = await this.context.askUser(`Run ${name}?`, ['Allow once', 'Deny']).catch(() => null);
-                    approved = choice === 'Allow once';
+                    const choice = await this.context.askUser(`Run ${name}?`, ['Allow once', 'Allow always', 'Deny']).catch(() => null);
+                    if (choice === 'Allow once') {
+                        approved = true;
+                    }
+                    else if (choice === 'Allow always') {
+                        approved = true;
+                        try {
+                            const perms = this.context.config.permissions;
+                            perms.alwaysAllowTools = perms.alwaysAllowTools || [];
+                            if (!perms.alwaysAllowTools.includes(name))
+                                perms.alwaysAllowTools.push(name);
+                            this.context.permissions.addAutoApprove?.(`"tool":"${name}"`);
+                            // Persist across restarts (best-effort; CLI reads the same file).
+                            globalThis.__cod3xPersistAlwaysAllow?.(perms.alwaysAllowTools);
+                        }
+                        catch { /* persistence is best-effort */ }
+                    }
                 }
                 else {
                     approved = await this.context.permissions.check(name, { tool: name, params }).catch(() => false);
@@ -288,7 +307,7 @@ export class ToolRegistry {
                     return {
                         success: false,
                         output: '',
-                        error: `Tool ${name} requires approval and was not approved. In interactive mode choose "Allow once" at the prompt; headless/agent runs need COD3X_LIMITLESS=1 or an auto-approve pattern.`,
+                        error: `Tool ${name} requires approval and was denied. Choose "Allow once", "Allow always" (remembered across restarts), or "Deny" at the prompt; headless/agent runs need COD3X_LIMITLESS=1 or an auto-approve pattern.`,
                     };
                 }
                 await this.logPermission(name, true, 'requires-approval-granted');

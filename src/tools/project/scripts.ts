@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
 
 export const definition: ToolDefinition = {
@@ -17,9 +18,12 @@ export const definition: ToolDefinition = {
       const scripts = pkg.scripts || {};
       
       if (params.run) {
-        const { execSync } = await import('child_process');
-        const output = execSync(`npm run ${params.run}`, { cwd: context.cwd, encoding: 'utf-8' }).trim();
-        return { success: true, output: `npm run ${params.run}:\n${output}` };
+        const script = String(params.run);
+        if (!Object.prototype.hasOwnProperty.call(scripts, script)) {
+          return { success: false, output: '', error: `Unknown script "${script}". Available: ${Object.keys(scripts).join(', ') || '(none)'}` };
+        }
+        const output = execFileSync('npm', ['run', script], { cwd: context.cwd, encoding: 'utf-8' }).trim();
+        return { success: true, output: `npm run ${script}:\n${output}` };
       }
       
       return {

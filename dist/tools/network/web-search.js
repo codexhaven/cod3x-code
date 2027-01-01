@@ -12,7 +12,7 @@
  * with the attempted sources) — never as a successful empty result.
  * ═══════════════════════════════════════════════════════════════
  */
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import https from 'https';
 export const definition = {
     name: 'web_search',
@@ -202,7 +202,7 @@ function parseDuckDuckGoResults(html, max) {
 async function fetchText(context, url) {
     if (context.platform.isTermux || context.platform.isMobile) {
         try {
-            const out = execSync(`curl -s -L --max-time 15 -A "Mozilla/5.0" -w "\\nHTTP:%{http_code}" "${url}"`, { encoding: 'utf-8', timeout: 20000, maxBuffer: 4 * 1024 * 1024 });
+            const out = execFileSync('curl', ['-s', '-L', '--max-time', '15', '-A', 'Mozilla/5.0', '-w', '\nHTTP:%{http_code}', url], { encoding: 'utf-8', timeout: 20000, maxBuffer: 4 * 1024 * 1024 });
             const idx = out.lastIndexOf('\nHTTP:');
             if (idx >= 0) {
                 const code = parseInt(out.slice(idx + 6).trim(), 10);

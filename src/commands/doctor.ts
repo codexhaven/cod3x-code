@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import fs from 'fs/promises';
 import { PlatformDetector } from '@platform/detector';
 
@@ -33,7 +33,7 @@ export const doctorCommand = {
     
     // Git
     try {
-      const git = execSync('git --version', { encoding: 'utf-8' }).trim();
+      const git = execFileSync('git', ['--version'], { encoding: 'utf-8' }).trim();
       checks.push({ name: 'Git', status: 'ok', message: git });
     } catch {
       checks.push({ name: 'Git', status: 'warn', message: 'Not installed' });
@@ -41,7 +41,7 @@ export const doctorCommand = {
     
     // OpenCode binary (local provider)
     try {
-      const v = execSync('opencode --version', { encoding: 'utf-8', timeout: 5000 }).trim();
+      const v = execFileSync('opencode', ['--version'], { encoding: 'utf-8', timeout: 5000 }).trim();
       checks.push({ name: 'OpenCode', status: 'ok', message: `${v} (opencode-local: --standalone by default, no serve needed; COD3X_OPENCODE_SERVER reuses/spawns one)` });
     } catch {
       checks.push({ name: 'OpenCode', status: 'warn', message: 'Not found on PATH — install OpenCode or use the opencode-local provider with COD3X_OPENCODE_BIN' });

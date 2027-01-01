@@ -5,7 +5,7 @@
  */
 import fs from 'fs/promises';
 import path from 'path';
-import { tmpdir } from 'os';
+import { isAllowedPath, outsideAllowedMessage } from './path-guard.js';
 export const definition = {
     name: 'write_file',
     description: 'Create or overwrite files with content. Supports backups and directory creation.',
@@ -26,10 +26,9 @@ export const definition = {
         const encoding = params.encoding || 'utf-8';
         try {
             const absolutePath = path.resolve(context.cwd, filePath);
-            // Security check
-            const TMP = process.env.TMPDIR || tmpdir();
-            if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !absolutePath.startsWith(TMP) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
-                return { success: false, output: '', error: `Security: Path ${filePath} is outside allowed directories` };
+            // Security check (true containment via path.relative, not prefix)
+            if (!isAllowedPath(context, absolutePath)) {
+                return { success: false, output: '', error: outsideAllowedMessage(filePath) };
             }
             // Check if exists
             let existed = false;

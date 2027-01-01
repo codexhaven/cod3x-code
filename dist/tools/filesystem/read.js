@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
-import { tmpdir } from 'os';
+import { isAllowedPath, outsideAllowedMessage } from './path-guard.js';
 export const definition = {
     name: 'read_file',
     description: 'Read file contents with encoding, offset, and limit support',
@@ -19,9 +19,8 @@ export const definition = {
         const limit = params.limit || 200;
         try {
             const absolutePath = path.resolve(context.cwd, filePath);
-            const TMP = process.env.TMPDIR || tmpdir();
-            if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !absolutePath.startsWith(TMP) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
-                return { success: false, output: '', error: `Security: Path ${filePath} is outside allowed directories` };
+            if (!isAllowedPath(context, absolutePath)) {
+                return { success: false, output: '', error: outsideAllowedMessage(filePath) };
             }
             const content = await fs.readFile(absolutePath, encoding);
             const lines = content.split('\n');

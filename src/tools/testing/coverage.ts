@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
 
 export const definition: ToolDefinition = {
@@ -14,13 +14,12 @@ export const definition: ToolDefinition = {
   handler: async (params, context): Promise<any> => {
     try {
       const format = params.format || 'text';
-      let cmd = 'npx jest --coverage';
-      
-      if (format === 'json') cmd += ' --coverageReporters=json';
-      else if (format === 'html') cmd += ' --coverageReporters=html';
-      else if (format === 'lcov') cmd += ' --coverageReporters=lcov';
-      
-      const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+      const args = ['jest', '--coverage'];
+      if (format === 'json') args.push('--coverageReporters=json');
+      else if (format === 'html') args.push('--coverageReporters=html');
+      else if (format === 'lcov') args.push('--coverageReporters=lcov');
+
+      const output = execFileSync('npx', args, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
       return { success: true, output: output || 'Coverage report generated' };
     } catch (error: any) {
       return { success: false, output: error.stdout?.toString() || '', error: error.stderr?.toString() || error.message };

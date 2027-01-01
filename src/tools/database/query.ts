@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability';
 
 export const definition: ToolDefinition = {
@@ -16,18 +16,21 @@ export const definition: ToolDefinition = {
     const query = params.query as string;
     
     try {
-      let cmd = '';
+      let bin = '';
+      let args: string[] = [];
       if (connection.endsWith('.db') || connection.endsWith('.sqlite')) {
-        cmd = `sqlite3 "${connection}" "${query.replace(/"/g, '\\"')}"`;
+        bin = 'sqlite3';
+        args = [connection, query];
       } else if (connection.includes('postgresql')) {
-        cmd = `psql "${connection}" -c "${query}"`;
+        bin = 'psql';
+        args = [connection, '-c', query];
       } else {
         return { success: false, output: '', error: 'Unsupported database. Use sqlite3, postgresql connection strings.' };
       }
-      const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+      const chk = await ensureBinary(bin, context.platform.isTermux);
       if (!chk.ok) return { success: false, output: '', error: chk.message };
-      
-      const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();
+
+      const output = execFileSync(bin, args, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();
       return { success: true, output: output || 'Query executed (no output)' };
     } catch (error: any) {
       return { success: false, output: '', error: error.stderr?.toString() || error.message };

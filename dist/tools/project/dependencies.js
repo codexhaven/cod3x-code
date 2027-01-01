@@ -19,8 +19,14 @@ export const definition = {
             }
             if (params.outdated) {
                 try {
-                    const { execSync } = await import('child_process');
-                    const outdated = execSync('npm outdated --json 2>/dev/null || true', { cwd: context.cwd, encoding: 'utf-8' });
+                    const { execFileSync } = await import('child_process');
+                    let outdated = '';
+                    try {
+                        outdated = execFileSync('npm', ['outdated', '--json'], { cwd: context.cwd, encoding: 'utf-8' });
+                    }
+                    catch (e) {
+                        outdated = (e?.stdout || '').toString(); // npm exits 1 when outdated exist; stdout is the JSON
+                    }
                     if (outdated && outdated !== 'true') {
                         const parsed = JSON.parse(outdated);
                         const outdatedList = Object.entries(parsed).filter(([k, v]) => v.current !== v.latest);

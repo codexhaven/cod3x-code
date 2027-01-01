@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
 import { ensureBinary } from '../availability';
 
@@ -15,18 +15,21 @@ export const definition: ToolDefinition = {
   handler: async (params, context): Promise<any> => {
     try {
       const format = (params.format as string) || 'zip';
-      let cmd = '';
-      
+      const out = String(params.output);
+      const src = String(params.source);
+      let bin = '';
+      let args: string[] = [];
+
       switch (format) {
-        case 'zip': cmd = `zip -r "${params.output}" "${params.source}"`; break;
-        case 'tar': cmd = `tar -cvf "${params.output}" "${params.source}"`; break;
-        case 'gz': cmd = `tar -czvf "${params.output}" "${params.source}"`; break;
+        case 'zip': bin = 'zip'; args = ['-r', out, src]; break;
+        case 'tar': bin = 'tar'; args = ['-cvf', out, src]; break;
+        case 'gz': bin = 'tar'; args = ['-czvf', out, src]; break;
         default: return { success: false, output: '', error: `Unknown format: ${format}` };
       }
-      const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+      const chk = await ensureBinary(bin, context.platform.isTermux);
       if (!chk.ok) return { success: false, output: '', error: chk.message };
-      
-      const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8' }).trim();
+
+      const output = execFileSync(bin, args, { cwd: context.cwd, encoding: 'utf-8' }).trim();
       return { success: true, output: `Compressed: ${params.output}\n${output}` };
     } catch (error: any) {
       return { success: false, output: '', error: error.message };

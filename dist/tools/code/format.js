@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability.js';
 export const definition = {
     name: 'format_code',
@@ -25,26 +25,31 @@ export const definition = {
                 formatter = 'prettier';
         }
         try {
-            let cmd = '';
+            let bin = '';
+            let args = [];
             switch (formatter) {
                 case 'prettier':
-                    cmd = `npx prettier "${filePath}"${check ? ' --check' : ' --write'}`;
+                    bin = 'npx';
+                    args = ['prettier', filePath, check ? '--check' : '--write'];
                     break;
                 case 'black':
-                    cmd = `black ${check ? '--check ' : ''}"${filePath}"`;
+                    bin = 'black';
+                    args = check ? ['--check', filePath] : [filePath];
                     break;
                 case 'gofmt':
-                    cmd = `gofmt ${check ? '-d' : '-w'} "${filePath}"`;
+                    bin = 'gofmt';
+                    args = [check ? '-d' : '-w', filePath];
                     break;
                 case 'rustfmt':
-                    cmd = `rustfmt ${check ? '--check ' : ''}"${filePath}"`;
+                    bin = 'rustfmt';
+                    args = check ? ['--check', filePath] : [filePath];
                     break;
                 default: return { success: false, output: '', error: `Unknown formatter: ${formatter}` };
             }
-            const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+            const chk = await ensureBinary(bin, context.platform.isTermux);
             if (!chk.ok)
                 return { success: false, output: '', error: chk.message };
-            const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+            const output = execFileSync(bin, args, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
             return { success: true, output: output || `${formatter}: ${check ? 'Already formatted' : 'Formatted'}` };
         }
         catch (error) {

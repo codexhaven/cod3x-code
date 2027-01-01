@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export const definition = {
     name: 'git_checkout',
     description: 'Switch branches or restore files',
@@ -13,8 +13,8 @@ export const definition = {
             const cwd = context.cwd;
             const branch = params.branch;
             const create = params.create === true;
-            const cmd = create ? `git checkout -b "${branch}"` : `git checkout "${branch}"`;
-            execSync(cmd, { cwd, encoding: 'utf-8' });
+            const args = create ? ['checkout', '-b', branch] : ['checkout', branch];
+            execFileSync('git', args, { cwd, encoding: 'utf-8' });
             return { success: true, output: `Checked out: ${branch}${create ? ' (new)' : ''}` };
         }
         catch (error) {

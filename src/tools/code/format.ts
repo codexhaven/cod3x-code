@@ -1,5 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability';
 
 export const definition: ToolDefinition = {
@@ -25,18 +25,19 @@ export const definition: ToolDefinition = {
     }
     
     try {
-      let cmd = '';
+      let bin = '';
+      let args: string[] = [];
       switch (formatter) {
-        case 'prettier': cmd = `npx prettier "${filePath}"${check ? ' --check' : ' --write'}`; break;
-        case 'black': cmd = `black ${check ? '--check ' : ''}"${filePath}"`; break;
-        case 'gofmt': cmd = `gofmt ${check ? '-d' : '-w'} "${filePath}"`; break;
-        case 'rustfmt': cmd = `rustfmt ${check ? '--check ' : ''}"${filePath}"`; break;
+        case 'prettier': bin = 'npx'; args = ['prettier', filePath, check ? '--check' : '--write']; break;
+        case 'black': bin = 'black'; args = check ? ['--check', filePath] : [filePath]; break;
+        case 'gofmt': bin = 'gofmt'; args = [check ? '-d' : '-w', filePath]; break;
+        case 'rustfmt': bin = 'rustfmt'; args = check ? ['--check', filePath] : [filePath]; break;
         default: return { success: false, output: '', error: `Unknown formatter: ${formatter}` };
       }
-      const chk = await ensureBinary(cmd.trim().split(/\s+/)[0], context.platform.isTermux);
+      const chk = await ensureBinary(bin, context.platform.isTermux);
       if (!chk.ok) return { success: false, output: '', error: chk.message };
-      
-      const output = execSync(cmd, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+
+      const output = execFileSync(bin, args, { cwd: context.cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
       return { success: true, output: output || `${formatter}: ${check ? 'Already formatted' : 'Formatted'}` };
     } catch (error: any) {
       return { success: false, output: error.stdout?.toString() || '', error: error.stderr?.toString() || error.message };

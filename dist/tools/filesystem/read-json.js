@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from './path-guard.js';
 export const definition = {
     name: 'read_json',
     description: 'Read and parse JSON files with optional path queries',
@@ -12,6 +13,8 @@ export const definition = {
     handler: async (params, context) => {
         try {
             const target = path.resolve(context.cwd, params.path);
+            if (!isAllowedPath(context, target))
+                return { success: false, output: '', error: outsideAllowedMessage(String(params.path)) };
             const content = await fs.readFile(target, 'utf-8');
             const parsed = JSON.parse(content);
             let result = parsed;

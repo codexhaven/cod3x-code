@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from './path-guard.js';
 export const definition = {
     name: 'file_stat',
     description: 'Get detailed file information including size, dates, permissions',
@@ -11,6 +12,8 @@ export const definition = {
     handler: async (params, context) => {
         try {
             const target = path.resolve(context.cwd, params.path);
+            if (!isAllowedPath(context, target))
+                return { success: false, output: '', error: outsideAllowedMessage(String(params.path)) };
             const stats = await fs.stat(target);
             return {
                 success: true,

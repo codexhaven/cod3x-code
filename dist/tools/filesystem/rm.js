@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from './path-guard.js';
 export const definition = {
     name: 'remove_file',
     description: 'Remove files or directories with confirmation',
@@ -12,6 +13,8 @@ export const definition = {
     handler: async (params, context) => {
         try {
             const target = path.resolve(context.cwd, params.path);
+            if (!isAllowedPath(context, target))
+                return { success: false, output: '', error: outsideAllowedMessage(String(params.path)) };
             const stats = await fs.stat(target);
             if (stats.isDirectory() && params.recursive) {
                 await fs.rm(target, { recursive: true });

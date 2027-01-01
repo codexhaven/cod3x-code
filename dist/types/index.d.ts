@@ -220,6 +220,8 @@ export interface PermissionConfig {
     askBeforeDelete: boolean;
     askBeforeNetwork: boolean;
     autoApprovePatterns: string[];
+    /** Tools the user approved with "Allow always" (persisted in config.local.json). */
+    alwaysAllowTools?: string[];
     autoDenyPatterns: string[];
     blockedCommands: string[];
     allowedPaths: string[];

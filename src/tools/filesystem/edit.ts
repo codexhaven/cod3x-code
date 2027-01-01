@@ -6,8 +6,8 @@
 
 import fs from 'fs/promises';
 import path from 'path';
-import { tmpdir } from 'os';
 import { ToolDefinition, ToolResult, ToolContext } from '@codex-types/index';
+import { isAllowedPath, outsideAllowedMessage } from './path-guard';
 
 export const definition: ToolDefinition = {
   name: 'edit_file',
@@ -33,9 +33,8 @@ export const definition: ToolDefinition = {
     try {
       const absolutePath = path.resolve(context.cwd, filePath);
 
-      const TMP = process.env.TMPDIR || tmpdir();
-      if (!absolutePath.startsWith(context.cwd) && !absolutePath.startsWith(context.platform.homeDir) && !absolutePath.startsWith(TMP) && !context.config.permissions.allowedPaths.some((p) => absolutePath.startsWith(path.resolve(p)))) {
-        return { success: false, output: '', error: `Security: Path outside allowed directories` };
+      if (!isAllowedPath(context, absolutePath)) {
+        return { success: false, output: '', error: outsideAllowedMessage(filePath) };
       }
 
       const content = await fs.readFile(absolutePath, 'utf-8');

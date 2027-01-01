@@ -5,7 +5,7 @@
  * with install guidance the model (or user) can act on.
  */
 
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 
 const availCache = new Map<string, boolean>();
 const installAttempted = new Set<string>();
@@ -73,7 +73,9 @@ export function binaryAvailable(name: string): boolean {
     }
     let ok = false;
     try {
-      execSync(`command -v ${candidate} >/dev/null 2>&1`, { env: augmentedEnv(), timeout: 5000 });
+      // No shell: candidate is regex-validated above, and `which` does the
+      // PATH lookup without a shell interpreting anything.
+      execFileSync('which', [candidate], { env: augmentedEnv(), timeout: 5000, stdio: 'pipe' });
       ok = true;
     } catch { ok = false; }
     availCache.set(candidate, ok);

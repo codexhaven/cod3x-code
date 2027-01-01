@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
 export const definition = {
     name: 'git_log',
@@ -18,20 +18,21 @@ export const definition = {
             const filePath = params.path;
             const author = params.author;
             const since = params.since;
-            let cmd = `git log --oneline -n ${limit}`;
+            const n = Math.max(1, Math.floor(Number(limit) || 20));
+            const args = ['log', '--oneline', '-n', String(n)];
             if (author)
-                cmd += ` --author="${author}"`;
+                args.push(`--author=${author}`);
             if (since)
-                cmd += ` --since="${since}"`;
+                args.push(`--since=${since}`);
             // A directory path is the REPO to log (run there) — passing it as a
             // pathspec from a non-repo cwd dies with "not a git repository".
             if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
                 cwd = filePath;
             }
             else if (filePath) {
-                cmd += ` -- "${filePath}"`;
+                args.push('--', filePath);
             }
-            const output = execSync(cmd, { cwd, encoding: 'utf-8' }).trim();
+            const output = execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();
             return { success: true, output: output || 'No commits found' };
         }
         catch (error) {
