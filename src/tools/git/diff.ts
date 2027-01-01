@@ -22,7 +22,10 @@ export const definition: ToolDefinition = {
       const to = params.to as string | undefined;
       const filePath = params.path as string | undefined;
       const stat = params.stat === true;
-      if (filePath && !isAllowedPath(context, path.resolve(context.cwd, filePath))) return { success: false, output: '', error: outsideAllowedMessage(filePath) };
+      // Same repo-root exception as git_log (install lives in $PREFIX/lib).
+      const resolvedPath = filePath ? path.resolve(context.cwd, filePath) : '';
+      const isRepoRoot = !!filePath && existsSync(path.join(resolvedPath, '.git'));
+      if (filePath && !isRepoRoot && !isAllowedPath(context, resolvedPath)) return { success: false, output: '', error: outsideAllowedMessage(filePath) };
 
       const args = ['diff'];
       if (from) args.push(from);

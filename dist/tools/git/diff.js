@@ -20,7 +20,10 @@ export const definition = {
             const to = params.to;
             const filePath = params.path;
             const stat = params.stat === true;
-            if (filePath && !isAllowedPath(context, path.resolve(context.cwd, filePath)))
+            // Same repo-root exception as git_log (install lives in $PREFIX/lib).
+            const resolvedPath = filePath ? path.resolve(context.cwd, filePath) : '';
+            const isRepoRoot = !!filePath && existsSync(path.join(resolvedPath, '.git'));
+            if (filePath && !isRepoRoot && !isAllowedPath(context, resolvedPath))
                 return { success: false, output: '', error: outsideAllowedMessage(filePath) };
             const args = ['diff'];
             if (from)

@@ -20,7 +20,12 @@ export const definition = {
             const filePath = params.path;
             const author = params.author;
             const since = params.since;
-            if (filePath && !isAllowedPath(context, path.resolve(context.cwd, filePath)))
+            // Containment, with one deliberate exception: an explicit repo root
+            // (contains .git) may be logged even outside home/cwd roots — the
+            // Cod3x install itself now lives in $PREFIX/lib.
+            const resolvedPath = filePath ? path.resolve(context.cwd, filePath) : '';
+            const isRepoRoot = !!filePath && existsSync(path.join(resolvedPath, '.git'));
+            if (filePath && !isRepoRoot && !isAllowedPath(context, resolvedPath))
                 return { success: false, output: '', error: outsideAllowedMessage(filePath) };
             const n = Math.max(1, Math.floor(Number(limit) || 20));
             const args = ['log', '--oneline', '-n', String(n)];
