@@ -527,12 +527,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         activeSessionRef.current = idx;
         loadMessages(target.messages || []);
         if (interrupted.length) {
-            const names = interrupted.map((t) => t.label).join(', ');
+            // Silent resume: no transcript banner — just continue where it stopped.
+            // The status line carries a short note; extra interrupted tabs stay
+            // resumable with a typed "continue" on their own tab.
             const others = interrupted.slice(1).map((t) => t.label);
-            setTimeout(() => {
-                sendMessage(`Session restored after restart — ${names} had work in flight when Cod3x was killed (${(interrupted[0].pendingEvidence || []).length} tool result(s) preserved). Auto-resuming ${autoTab.label} now${others.length ? `; ${others.join(', ')} also interrupted — switch to that tab and type "continue" to resume it` : ''} — from where it stopped, with its evidence, not from scratch.`, 'system');
-            }, 50);
-            setStatusMessage(`Restored ${tabs.length - 1} session tab(s) — auto-resuming ${autoTab.label}`);
+            setStatusMessage(`Continuing after restart${others.length ? ` — ${others.join(', ')} also interrupted, type continue there` : '…'}`);
             // Auto-continue: run the interrupted prompt through the same
             // 'continue' resume path a typed "continue" would take (evidence
             // included). If still offline, the preflight arms the watcher.
@@ -600,6 +599,11 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         catch { /* ignore */ }
         try {
             llmFactory.cancelAll();
+        }
+        catch { /* ignore */ }
+        // Stop a managed `opencode serve` this provider spawned (=spawn mode).
+        try {
+            llmFactory.get('opencode-local')?.shutdown?.();
         }
         catch { /* ignore */ }
         try {

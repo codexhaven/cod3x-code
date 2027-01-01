@@ -16,10 +16,16 @@
  *   best suited to chat/Q&A style prompts from Cod3x.
  * - Binary override: COD3X_OPENCODE_BIN; default model override:
  *   COD3X_OPENCODE_MODEL.
+ * - Server handling: each run passes `--standalone`, which starts a
+ *   private throwaway `opencode serve` for that invocation — no server
+ *   needs to be running beforehand. Set COD3X_OPENCODE_SERVER=http://…
+ *   to reuse an already-running server instead (faster: warm model +
+ *   shared session). `ensureServer()` can also spawn a long-lived
+ *   `opencode serve` on demand for COD3X_OPENCODE_SERVER=spawn.
  * ═══════════════════════════════════════════════════════════════
  */
 
-import { execFile, type ChildProcess } from 'child_process';
+import { execFile, spawn, type ChildProcess } from 'child_process';
 import { LLMProvider, ChatMessage, LLMOptions, Logger } from '@codex-types/index';
 
 const DEFAULT_MODEL = 'opencode/muse-ember-1.1-free';
@@ -58,10 +64,64 @@ export class OpencodeLocalProvider implements LLMProvider {
   private bin: string;
   private logger: Logger;
   private currentChild: ChildProcess | null = null;
+  private serverChild: ChildProcess | null = null;
+  private serverUrl: string | null = null;
+  private serverReady: Promise<boolean> | null = null;
 
   constructor(bin?: string, logger?: Logger) {
     this.bin = bin || process.env.COD3X_OPENCODE_BIN || 'opencode';
     this.logger = logger || console as unknown as Logger;
+  }
+
+  /**
+   * Server URL to attach runs to, if any:
+   * - COD3X_OPENCODE_SERVER=http://host:port → reuse that server.
+   * - COD3X_OPENCODE_SERVER=spawn → managed `opencode serve` (ensureServer).
+   * - unset → null: each run uses --standalone (private throwaway server).
+   */
+  private configuredServer(): string | null {
+    const v = (process.env.COD3X_OPENCODE_SERVER || '').trim();
+    if (!v || v === 'standalone') return null;
+    return v;
+  }
+
+  /** Ensure a managed `opencode serve` is up (only for =spawn mode). */
+  async ensureServer(): Promise<boolean> {
+    if (this.serverReady) return this.serverReady;
+    const url = this.configuredServer();
+    if (!url || url !== 'spawn') return false;
+    this.serverReady = (async () => {
+      for (let port = 4096; port <= 4105; port++) {
+        const candidate = `http://127.0.0.1:${port}`;
+        if (await this.probeServer(candidate)) { this.serverUrl = candidate; return true; }
+      }
+      const port = 4096;
+      try {
+        this.serverChild = spawn(this.bin, ['serve', '--hostname', '127.0.0.1', '--port', String(port)], { stdio: 'ignore', detached: false });
+        this.serverChild.on('error', () => { /* surfaced via probe failures */ });
+      } catch { return false; }
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (await this.probeServer(`http://127.0.0.1:${port}`)) { this.serverUrl = `http://127.0.0.1:${port}`; return true; }
+      }
+      return false;
+    })();
+    return this.serverReady;
+  }
+
+  private async probeServer(url: string): Promise<boolean> {
+    try {
+      const res = await fetch(`${url.replace(/\/+$/, '')}/global/health`, { signal: AbortSignal.timeout(2000) });
+      return res.ok;
+    } catch { return false; }
+  }
+
+  /** Stop a serve process this provider spawned. Never touches user servers. */
+  shutdown(): void {
+    try { this.serverChild?.kill('SIGTERM'); } catch { /* already gone */ }
+    this.serverChild = null;
+    this.serverUrl = null;
+    this.serverReady = null;
   }
 
   /** Map a requested model name to a full `opencode/<model>` id. */
@@ -89,10 +149,20 @@ export class OpencodeLocalProvider implements LLMProvider {
   async chat(messages: ChatMessage[], options?: LLMOptions): Promise<string> {
     const model = this.modelFor(options?.model);
     const prompt = this.flatten(messages);
+    // Server routing: an explicit COD3X_OPENCODE_SERVER URL (or a spawned
+    // managed serve) is reused; otherwise --standalone gives each run a
+    // private server, so no `opencode serve` needs to be running first.
+    const configured = this.configuredServer();
+    let serverArgs: string[] = ['--standalone'];
+    if (configured && configured !== 'spawn') {
+      serverArgs = ['--server', configured];
+    } else if (configured === 'spawn') {
+      if (await this.ensureServer() && this.serverUrl) serverArgs = ['--server', this.serverUrl];
+    }
     return new Promise((resolve, reject) => {
       const child = execFile(
         this.bin,
-        ['run', '--format', 'json', '-m', model, prompt],
+        ['run', ...serverArgs, '--format', 'json', '-m', model, prompt],
         { timeout: 300000, maxBuffer: 16 * 1024 * 1024 },
         (err, stdout) => {
           if (this.currentChild === child) this.currentChild = null;
@@ -106,6 +176,7 @@ export class OpencodeLocalProvider implements LLMProvider {
           }
         },
       );
+      this.currentChild = child;
     });
   }
 
