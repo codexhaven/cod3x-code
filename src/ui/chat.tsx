@@ -644,15 +644,13 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       if (key.mouseRelease) lastMouseYRef.current = null;
       return;
     }
-    // ↑/↓ scroll the conversation when the prompt is empty; Shift+↑/↓
-    // scroll anytime. Home/End ALWAYS jump the transcript (session start /
-    // end) — line start/end lives on Ctrl+A / Ctrl+E below. With text
-    // present, ↑/↓ walk wrapped rows then history (draft stashed/restored).
-    const scrollKeysActive = !curInput || key.shift;
-    if (scrollKeysActive && key.shift && key.upArrow) { setScrollOffset((o) => o + 1); return; }
-    if (scrollKeysActive && key.shift && key.downArrow) { setScrollOffset((o) => Math.max(0, o - 1)); return; }
-    if (!curInput && key.upArrow) { setScrollOffset((o) => o + 1); return; }
-    if (!curInput && key.downArrow) { setScrollOffset((o) => Math.max(0, o - 1)); return; }
+    // Plain ↑/↓ ALWAYS edit the prompt: walk wrapped rows inside the text
+    // area first, then step through sent-prompt history (previous/recent,
+    // draft stashed and restored). Transcript scrolling lives on
+    // Shift+↑/↓ and Ctrl+↑/↓, plus PgUp/PgDn; Home/End ALWAYS jump the
+    // transcript (session start / end) — line start/end is Ctrl+A / Ctrl+E.
+    if ((key.shift || key.ctrl) && key.upArrow) { setScrollOffset((o) => o + 1); return; }
+    if ((key.shift || key.ctrl) && key.downArrow) { setScrollOffset((o) => Math.max(0, o - 1)); return; }
     if (key.home) { setScrollOffset(Number.MAX_SAFE_INTEGER); return; }
     if (key.end) { setScrollOffset(0); return; }
     if (curPaletteOpen) {
@@ -747,6 +745,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     }
     if (key.upArrow) {
       if (moveVertical(-1)) return;
+      // At the top row (or empty prompt): previous sent prompt.
       if (historyRef.current.length > 0) {
         // Entering history from a fresh draft: stash it so ↓ past the
         // newest entry restores it instead of silently discarding it.
@@ -755,11 +754,16 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         historyIndexRef.current = newIndex;
         setHistoryIndex(newIndex);
         setInputCursor(historyRef.current[newIndex], historyRef.current[newIndex].length);
+      } else {
+        // No history to recall: fall back to scrolling the transcript.
+        setScrollOffset((o) => o + 1);
       }
       return;
     }
     if (key.downArrow) {
       if (moveVertical(1)) return;
+      // At the bottom row (or empty prompt): next/more-recent sent prompt,
+      // then back to the stashed draft past the newest entry.
       if (historyIndexRef.current !== -1) {
         const newIndex = historyIndexRef.current + 1;
         if (newIndex >= historyRef.current.length) {
@@ -773,6 +777,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           setHistoryIndex(newIndex);
           setInputCursor(historyRef.current[newIndex], historyRef.current[newIndex].length);
         }
+      } else if (!curInput) {
+        // Empty prompt, no history browsing: scroll the transcript down.
+        setScrollOffset((o) => Math.max(0, o - 1));
       }
       return;
     }
@@ -981,7 +988,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           })
         )}
       </Box>
-      <Text dimColor>{fitText('Enter send · tap tabs/prompt/+N · Ctrl+J new line · PgUp/PgDn/Home/End scroll · Ctrl+O details · Ctrl+U clear', Math.max(10, termWidth))}</Text>
+      <Text dimColor>{fitText('Enter send · ↑↓ prompt/history · Shift/Ctrl+↑↓ + PgUp/PgDn/Home/End scroll · tap edits · Ctrl+J new line · Ctrl+O details', Math.max(10, termWidth))}</Text>
     </Box>
   );
 };
