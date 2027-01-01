@@ -1038,6 +1038,22 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           const failStreak: Record<string, number> = {};
           let toolsUsed = 0;
           let scrutinized = false;
+          // Narration-only streak: consecutive turns where the model
+          // announces ("I'll continue reading…") but emits no tool call
+          // and no answer. Nudging beats stalling — the scrutiny pass
+          // alone used to kill the whole turn here (see drift stop below).
+          let narrationOnlyStreak = 0;
+          const looksLikeTodoNarration = (t: string): boolean => {
+            const s = t.trim();
+            if (s.length < 10 || s.length > 600) return false;
+            const todoRe = /\b(I'?ll|I will|Let me|Continuing|I'll continue|next,? I'?ll|then I'?ll)\b[^.]*\b(continue|read|inspect|check|gather|finish|complete|wrap up|assess|review|locate|break it|get the rest|deliver|compile|move on)\b/i;
+            if (!todoRe.test(s)) return false;
+            // A real finding carries evidence (file:line, counts, quoted
+            // output, a verdict) — pure announcements don't.
+            const hasEvidence = /:\d+\b|\b\d+\s+(files?|tests?|lines?|results?|errors?|turns?)\b|```/.test(s)
+              || /\b(found|confirmed|verified|shows?|contains?|lacks?|missing|broken|vulnerable|unsafe)\b[^.]{0,60}\b(src\/|\.ts\b|\.tsx\b|\.js\b|:\d+)/i.test(s);
+            return !hasEvidence;
+          };
           // MAP FIRST guard: substantial prompts must post a visible map
           // before the first tool call (good soldiers map, then command).
           const needsMap = promptNeedsMap(enhancedContent);
@@ -1083,6 +1099,36 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
 
             if (!toolCall || !toolCall.name) {
               const cleaned = stripToolMarkup(response).trim();
+              // TODO-NARRATION LOOP: the model keeps narrating intent
+              // ("I'll continue reading app.tsx…") with no tool call and
+              // no answer. After 2 in a row, push back: ONE more evidence
+              // call max, then the final answer NOW from evidence already
+              // gathered. Never serve the announcement as the answer.
+              if (cleaned && looksLikeTodoNarration(cleaned)) {
+                narrationOnlyStreak++;
+                if (narrationOnlyStreak >= 2 && toolsUsed > 0) {
+                  if (lastDecision !== cleaned.slice(0, 600)) {
+                    lastDecision = cleaned.slice(0, 600);
+                    sendMessage(cleaned.slice(0, 600), 'assistant');
+                  }
+                  if (narrationOnlyStreak >= 4) {
+                    finalResponse = [
+                      'Assessment so far (from evidence gathered this turn — continuing announcements stopped):',
+                      ...turnEvidence.slice(-12).map((e, i) => `${i + 1}. ${e.slice(0, 300)}`),
+                      '',
+                      `Original request: "${enhancedContent.slice(0, 200)}"`,
+                      'Say "continue" for a deeper pass, or refine the request.',
+                    ].join('\n');
+                    break;
+                  }
+                  currentPrompt = buildContinuation(
+                    cleaned.slice(0, 600),
+                    '<finish_now>You have announced the next read several turns in a row without concluding. STOP announcing. Either (a) emit ONE tool call for the single most important missing evidence, or (b) — preferred now — give the FINAL answer/report from the evidence already gathered above. A report that ends with "I\'ll continue…" is a failure; the answer must contain the assessment itself.</finish_now>',
+                    narrationOnlyStreak >= 3 ? 'Give the final answer now.' : 'Emit one decisive tool call or the final answer.',
+                  );
+                  continue;
+                }
+              }
               // MAP-ONLY REPLY: the model posted its reconnaissance map
               // (as demanded, or on its own) with no tool call. Show it on
               // the main stage and CONTINUE the loop — never serve the
@@ -1115,6 +1161,20 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
                 // deflection is judged on answer text, not narration.)
                 const scrHasCall = !!extractFirstToolCall(scr)?.name;
                 if (looksLikeDeflection(cleaned) || (!scrHasCall && looksLikeDeflection(scr))) {
+                  // Deflection with evidence already gathered: synthesize
+                  // the answer from that evidence NOW instead of ending
+                  // the turn with "say continue" (the self-review stall).
+                  if (turnEvidence.length > 0 && toolsUsed > 0) {
+                    const synth = await streamResponse(
+                      `Write the FINAL answer to the ORIGINAL REQUEST now, using ONLY the evidence below. No tool calls, no narration about continuing, no questions back to the user.\n\nORIGINAL REQUEST:\n${enhancedContent.slice(0, 2000)}\n\nEVIDENCE:\n${turnEvidence.map((e, i) => `[${i + 1}] ${e}`).join('\n---\n').slice(0, 8000)}`,
+                      priorHistory,
+                    ).catch(() => '');
+                    const synthClean = stripToolMarkup(synth).trim();
+                    if (synthClean && synthClean.length > 40) {
+                      finalResponse = synthClean;
+                      break;
+                    }
+                  }
                   finalResponse = `I drifted from the task there — resuming it now. (${turnsUsed} turns used, ${turnEvidence.length} tool result(s) gathered.) Say "continue" and I will finish "${content.slice(0, 80)}" from that evidence instead of asking again.`;
                   break;
                 }
@@ -1152,6 +1212,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               }
             }
             toolsUsed++;
+            narrationOnlyStreak = 0;
 
             // Show the cook's plan/narration (text around the tool call)
             // instead of discarding it and serving only the final answer.
