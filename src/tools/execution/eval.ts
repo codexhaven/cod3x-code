@@ -28,12 +28,36 @@ export const definition: ToolDefinition = {
         error: (...a: any[]) => { captured.push(a.map(String).join(' ')); },
         warn: (...a: any[]) => { captured.push(a.map(String).join(' ')); },
       };
+      // Bounded sandbox timers: scheduling with host timers inside a vm
+      // context mismatches lifetimes (callbacks may never fire, or keep
+      // the host process alive past the call). These wrappers enforce a
+      // small live-timer cap and a max delay; every timer scheduled here
+      // is cleared when the eval finishes.
+      let liveTimers = 0;
+      const live = new Set<any>();
+      const track = (id: any) => { live.add(id); liveTimers++; return id; };
+      const untrack = (id: any) => { live.delete(id); liveTimers = Math.max(0, liveTimers - 1); };
+      const sandboxSetTimeout = (fn: any, ms?: any, ...rest: any[]) => {
+        if (liveTimers >= 16) throw new Error('eval sandbox: too many pending timers (max 16)');
+        const delay = Math.min(Math.max(0, Number(ms) || 0), timeout);
+        const id = setTimeout(() => { untrack(id); if (typeof fn === 'function') fn(...rest); }, delay);
+        (id as any)?.unref?.();
+        return track(id);
+      };
+      const sandboxClearTimeout = (id: any) => { clearTimeout(id); untrack(id); };
       const sandbox = {
         console: fakeConsole,
-        setTimeout, clearTimeout,
+        setTimeout: sandboxSetTimeout, clearTimeout: sandboxClearTimeout,
+        setInterval: undefined, clearInterval: undefined,
         Math, Date, JSON, Array, Object, String, Number, Boolean, RegExp, Map, Set, Promise,
       };
-      const result = vm.runInNewContext(`"use strict";\n${code}`, sandbox, { timeout, displayErrors: true });
+      let result: any;
+      try {
+        result = vm.runInNewContext(`"use strict";\n${code}`, sandbox, { timeout, displayErrors: true });
+      } finally {
+        for (const id of live) { try { clearTimeout(id); } catch { /* already fired */ } }
+        live.clear();
+      }
       
       const output = typeof result === 'object' ? JSON.stringify(result, null, 2) : String(result);
       const shown = captured.length ? `${captured.join('\n')}\nResult: ${output}` : `Result: ${output}`;

@@ -1,5 +1,7 @@
 import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
+import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'git_log',
     description: 'Show commit history with filtering options',
@@ -18,6 +20,8 @@ export const definition = {
             const filePath = params.path;
             const author = params.author;
             const since = params.since;
+            if (filePath && !isAllowedPath(context, path.resolve(context.cwd, filePath)))
+                return { success: false, output: '', error: outsideAllowedMessage(filePath) };
             const n = Math.max(1, Math.floor(Number(limit) || 20));
             const args = ['log', '--oneline', '-n', String(n)];
             if (author)

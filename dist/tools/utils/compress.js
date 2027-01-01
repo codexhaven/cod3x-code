@@ -1,5 +1,7 @@
 import { execFileSync } from 'child_process';
+import path from 'path';
 import { ensureBinary } from '../availability.js';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'compress',
     description: 'Compress files using zip, tar, or gz',
@@ -15,6 +17,10 @@ export const definition = {
             const format = params.format || 'zip';
             const out = String(params.output);
             const src = String(params.source);
+            if (!isAllowedPath(context, path.resolve(context.cwd, src)))
+                return { success: false, output: '', error: outsideAllowedMessage(src) };
+            if (!isAllowedPath(context, path.resolve(context.cwd, out)))
+                return { success: false, output: '', error: outsideAllowedMessage(out) };
             let bin = '';
             let args = [];
             switch (format) {

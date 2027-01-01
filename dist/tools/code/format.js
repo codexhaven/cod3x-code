@@ -1,5 +1,7 @@
 import { execFileSync } from 'child_process';
+import path from 'path';
 import { ensureBinary } from '../availability.js';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'format_code',
     description: 'Format code using Prettier, Black, or gofmt',
@@ -25,6 +27,8 @@ export const definition = {
                 formatter = 'prettier';
         }
         try {
+            if (!isAllowedPath(context, path.resolve(context.cwd, filePath)))
+                return { success: false, output: '', error: outsideAllowedMessage(filePath) };
             let bin = '';
             let args = [];
             switch (formatter) {

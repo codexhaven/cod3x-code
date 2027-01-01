@@ -1,5 +1,7 @@
 import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
+import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'git_diff',
     description: 'Show differences between commits, branches, or working tree',
@@ -18,6 +20,8 @@ export const definition = {
             const to = params.to;
             const filePath = params.path;
             const stat = params.stat === true;
+            if (filePath && !isAllowedPath(context, path.resolve(context.cwd, filePath)))
+                return { success: false, output: '', error: outsideAllowedMessage(filePath) };
             const args = ['diff'];
             if (from)
                 args.push(from);

@@ -1,6 +1,8 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
+import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'git_diff',
@@ -20,6 +22,7 @@ export const definition: ToolDefinition = {
       const to = params.to as string | undefined;
       const filePath = params.path as string | undefined;
       const stat = params.stat === true;
+      if (filePath && !isAllowedPath(context, path.resolve(context.cwd, filePath))) return { success: false, output: '', error: outsideAllowedMessage(filePath) };
 
       const args = ['diff'];
       if (from) args.push(from);

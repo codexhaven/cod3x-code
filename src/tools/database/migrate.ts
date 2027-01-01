@@ -16,6 +16,9 @@ export const definition: ToolDefinition = {
     try {
       let output = '';
       
+      if (direction === 'create' && !params.name) {
+        return { success: false, output: '', error: 'db_migrate "create" requires a "name" parameter (letters, numbers, - and _ only).' };
+      }
       if (direction === 'create' && params.name) {
         const safeName = String(params.name).replace(/[^A-Za-z0-9_-]/g, '_');
         if (!safeName || safeName !== String(params.name)) {

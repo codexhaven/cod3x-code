@@ -1,6 +1,8 @@
 import { execFileSync } from 'child_process';
+import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
 import { ensureBinary } from '../availability';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'compress',
@@ -17,6 +19,8 @@ export const definition: ToolDefinition = {
       const format = (params.format as string) || 'zip';
       const out = String(params.output);
       const src = String(params.source);
+      if (!isAllowedPath(context, path.resolve(context.cwd, src))) return { success: false, output: '', error: outsideAllowedMessage(src) };
+      if (!isAllowedPath(context, path.resolve(context.cwd, out))) return { success: false, output: '', error: outsideAllowedMessage(out) };
       let bin = '';
       let args: string[] = [];
 

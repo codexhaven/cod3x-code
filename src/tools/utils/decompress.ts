@@ -1,6 +1,8 @@
 import { execFileSync } from 'child_process';
+import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
 import { ensureBinary } from '../availability';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'decompress',
@@ -15,6 +17,8 @@ export const definition: ToolDefinition = {
     try {
       const source = params.source as string;
       const outDir = params.output as string | undefined;
+      if (!isAllowedPath(context, path.resolve(context.cwd, source))) return { success: false, output: '', error: outsideAllowedMessage(source) };
+      if (outDir && !isAllowedPath(context, path.resolve(context.cwd, outDir))) return { success: false, output: '', error: outsideAllowedMessage(outDir) };
       let bin = '';
       let args: string[] = [];
 

@@ -1,5 +1,7 @@
 import { execFileSync } from 'child_process';
+import path from 'path';
 import { ensureBinary } from '../availability.js';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'decompress',
     description: 'Extract zip, tar, gz archives',
@@ -13,6 +15,10 @@ export const definition = {
         try {
             const source = params.source;
             const outDir = params.output;
+            if (!isAllowedPath(context, path.resolve(context.cwd, source)))
+                return { success: false, output: '', error: outsideAllowedMessage(source) };
+            if (outDir && !isAllowedPath(context, path.resolve(context.cwd, outDir)))
+                return { success: false, output: '', error: outsideAllowedMessage(outDir) };
             let bin = '';
             let args = [];
             if (source.endsWith('.zip')) {

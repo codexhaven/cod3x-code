@@ -1,6 +1,8 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execFileSync } from 'child_process';
+import path from 'path';
 import { ensureBinary } from '../availability';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'format_code',
@@ -25,6 +27,7 @@ export const definition: ToolDefinition = {
     }
     
     try {
+      if (!isAllowedPath(context, path.resolve(context.cwd, filePath))) return { success: false, output: '', error: outsideAllowedMessage(filePath) };
       let bin = '';
       let args: string[] = [];
       switch (formatter) {

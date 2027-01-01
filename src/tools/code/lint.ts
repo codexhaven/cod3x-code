@@ -1,6 +1,8 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execFileSync } from 'child_process';
+import path from 'path';
 import { ensureBinary } from '../availability';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'lint_code',
@@ -18,6 +20,7 @@ export const definition: ToolDefinition = {
     const formatter = (params.formatter as string) || 'eslint';
 
     try {
+      if (!isAllowedPath(context, path.resolve(context.cwd, filePath))) return { success: false, output: '', error: outsideAllowedMessage(filePath) };
       const cwd = context.cwd;
       let bin = '';
       let args: string[] = [];

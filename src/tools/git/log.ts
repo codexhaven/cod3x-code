@@ -1,6 +1,8 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
+import path from 'path';
+import { isAllowedPath, outsideAllowedMessage } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'git_log',
@@ -20,6 +22,7 @@ export const definition: ToolDefinition = {
       const filePath = params.path as string | undefined;
       const author = params.author as string | undefined;
       const since = params.since as string | undefined;
+      if (filePath && !isAllowedPath(context, path.resolve(context.cwd, filePath))) return { success: false, output: '', error: outsideAllowedMessage(filePath) };
 
       const n = Math.max(1, Math.floor(Number(limit) || 20));
       const args = ['log', '--oneline', '-n', String(n)];

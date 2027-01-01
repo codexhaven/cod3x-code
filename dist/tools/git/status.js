@@ -15,20 +15,30 @@ export const definition = {
             const staged = [];
             const modified = [];
             const untracked = [];
+            const unmerged = [];
+            const UNMERGED_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
             for (const line of status.split('\n').filter(Boolean)) {
                 const st = line.slice(0, 2);
                 const file = line.slice(3);
+                if (st === '??') {
+                    untracked.push(file);
+                    continue;
+                }
+                if (UNMERGED_CODES.has(st)) {
+                    unmerged.push(file);
+                    continue;
+                }
+                // X = index (staged), Y = worktree. R/C show as "old -> new" — keep
+                // the full entry so counts stay honest.
                 if (st[0] !== ' ' && st[0] !== '?')
                     staged.push(file);
                 if (st[1] === 'M')
                     modified.push(file);
-                if (st === '??')
-                    untracked.push(file);
             }
             return {
                 success: true,
-                output: `Branch: ${branch}\nStaged: ${staged.length}\nModified: ${modified.length}\nUntracked: ${untracked.length}${status ? '\n\n' + status : ''}`,
-                data: { branch, staged, modified, untracked },
+                output: `Branch: ${branch}\nStaged: ${staged.length}\nModified: ${modified.length}\nUntracked: ${untracked.length}${unmerged.length ? `\nUnmerged: ${unmerged.length}` : ''}${status ? '\n\n' + status : ''}`,
+                data: { branch, staged, modified, untracked, unmerged },
             };
         }
         catch (error) {

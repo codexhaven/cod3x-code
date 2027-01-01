@@ -23,6 +23,18 @@ export const definition = {
             else if (files && files.length > 0) {
                 execFileSync('git', ['add', '--', ...files.map(String)], { cwd, encoding: 'utf-8' });
             }
+            else {
+                // Nothing staged by us: verify something IS staged, else git's
+                // "no changes added to commit" reads like a bug, not the cause.
+                let staged = '';
+                try {
+                    staged = execFileSync('git', ['diff', '--cached', '--name-only'], { cwd, encoding: 'utf-8' });
+                }
+                catch { /* fall through */ }
+                if (!staged.trim()) {
+                    return { success: false, output: '', error: 'Nothing staged to commit — pass files:[...] or all:true, or stage changes first.' };
+                }
+            }
             const commitArgs = ['commit', '-m', message];
             if (amend)
                 commitArgs.push('--amend', '--no-edit');
