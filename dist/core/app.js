@@ -33,23 +33,7 @@ function applyTheme(config, name) {
     Object.assign(config.ui.colors, THEMES[name]);
     config._themeName = name;
 }
-function toolCategory(name) {
-    if (['bash', 'spawn', 'eval_code'].includes(name) || name.startsWith('git_'))
-        return 'commands';
-    if (['write_file', 'write_json', 'edit_file', 'generate_tests', 'refactor_code'].includes(name))
-        return 'edits';
-    if (['read_file', 'read_json', 'list_directory', 'glob_search', 'grep_search', 'find_files', 'file_stat', 'search_code', 'semantic_search', 'file_search', 'count_tokens', 'extract_imports', 'analyze_code', 'lint_code', 'find_dead_code'].includes(name))
-        return 'reads';
-    return 'other';
-}
-/** OpenCode-style masked activity summary: "+ 3 commands, 7 edits". */
-function formatActivity(c) {
-    const parts = [
-        ['commands', 'command'], ['edits', 'edit'], ['reads', 'read'], ['other', 'tool'],
-    ];
-    const strs = parts.filter(([k]) => c[k] > 0).map(([k, s]) => `${c[k]} ${s}${c[k] === 1 ? '' : 's'}`);
-    return strs.length ? '+ ' + strs.join(', ') : '';
-}
+/** Per-turn tool grouping is rendered from ChatMessage.turnTools in chat.tsx. */
 /** Remove tool-call markup (complete or partial) from model text for display. */
 function stripToolMarkup(text) {
     // Unwrap <plan> narration (keep its text, drop the tags) and drop
@@ -115,9 +99,6 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const [isThinking, setIsThinking] = useState(false);
     const [statusMessage, setStatusMessage] = useState('Ready');
     const [streamingText, setStreamingText] = useState('');
-    const [activityText, setActivityText] = useState('');
-    const [activityDetails, setActivityDetails] = useState([]);
-    const [activityExpanded, setActivityExpanded] = useState(false);
     const [picker, setPicker] = useState(null);
     // Floating widget for slash-command output (/help, /sessions, /tools,
     // /doctor, confirmations…): rendered in a bordered float below the chat,
@@ -185,7 +166,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
     const widgetScroll = widget ? Math.min(widget.scroll, Math.max(0, widgetLines.length - widgetVisible)) : 0;
     const widgetRows = widget ? 6 + widgetVisible : 0;
     const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows + widgetRows;
-    const { messages, sendMessage: conversationSendMessage, clearMessages, compact, loadMessages } = useConversation({
+    const { messages, sendMessage: conversationSendMessage, appendTurnTool, updateTurnTool, toggleTurnTools, clearMessages, compact, loadMessages } = useConversation({
         config,
         logger,
         memory,
@@ -858,8 +839,10 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             clearMessages();
         }
         if (key.ctrl && input === 'o') {
-            // Expand/collapse the masked tool steps under the last summary.
-            setActivityExpanded((v) => !v);
+            // Expand/collapse the latest turn's tool entries.
+            const lastToolsIdx = [...messagesRef.current].map((m, i) => i).reverse().find((i) => messagesRef.current[i]?.turnTools?.length);
+            if (lastToolsIdx !== undefined)
+                toggleTurnTools(lastToolsIdx);
         }
         if (key.ctrl && input === 't') {
             setMode(mode === 'trail' ? 'chat' : 'trail');
@@ -1042,11 +1025,9 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 let stagnantTurns = 0;
                 let stoppedStagnant = false;
                 let turnsUsed = 0;
-                // Masked cooking activity (OpenCode-style): successes collapse
-                // into a live "+ N commands, M edits" counter; failures stay
-                // visible individually below.
-                const activity = { commands: 0, edits: 0, reads: 0, other: 0 };
-                const stepDetails = [];
+                // Per-turn tool entries live on the narration message itself
+                // (OpenCode-style grouping): {msgIdx, toolIdx} tracks the entry
+                // currently running so its status can be finalized in place.
                 let failedTools = 0;
                 const failStreak = {};
                 let toolsUsed = 0;
@@ -1087,15 +1068,34 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                 };
                 const executedSigs = new Map();
                 let lastDecision = '';
-                setActivityExpanded(false);
-                const refreshActivity = () => {
-                    const s = formatActivity(activity);
-                    setActivityText(s ? s + (failedTools ? ` · ${failedTools} failed` : '') : '');
-                    // Publish progress feed live so the workbench reports every
-                    // step/decision as it happens, not only at turn end.
-                    setActivityDetails([...stepDetails]);
+                // Index (in messages) of the narration message that owns the
+                // tool entries of the current model turn; -1 = none yet. The
+                // final answer message never receives entries.
+                let turnMsgIdx = -1;
+                let turnToolCount = 0;
+                const ensureTurnMessage = (narrationText) => {
+                    if (turnMsgIdx >= 0) {
+                        if (narrationText && narrationText !== lastDecision) {
+                            lastDecision = narrationText;
+                            sendMessage(narrationText, 'assistant');
+                            turnMsgIdx = messagesRef.current.length; // index the new message will occupy
+                        }
+                        return turnMsgIdx;
+                    }
+                    if (narrationText && narrationText !== lastDecision) {
+                        lastDecision = narrationText;
+                        sendMessage(narrationText, 'assistant');
+                        turnMsgIdx = messagesRef.current.length;
+                    }
+                    else {
+                        // No narration this turn: host the entries on a minimal
+                        // assistant message so tools still group under a turn.
+                        sendMessage('Working…', 'assistant');
+                        turnMsgIdx = messagesRef.current.length;
+                    }
+                    turnToolCount = 0;
+                    return turnMsgIdx;
                 };
-                setActivityText('');
                 for (let turn = 0; turn < MAX_HARD_TURNS; turn++) {
                     turnsUsed = turn + 1;
                     if (turn > 0 && stagnantTurns >= MAX_STAGNANT_TURNS) {
@@ -1229,17 +1229,20 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                     const narrationRaw = stripToolMarkup(response).trim();
                     const narration = cleanNarration(narrationRaw);
                     const narrationShort = narration.length > 600 ? narration.slice(0, 600) + '…' : narration;
-                    // Main-stage narration: post the FULL lead narration block in
-                    // transcript flow order (scroll follows down as work proceeds).
-                    // Only skip a block identical to the immediately previous one —
-                    // genuine repeats elsewhere stay visible. Tool execution and
-                    // result digests stay in the workbench feed below; the full
-                    // narration also goes back to the model via contBase.
-                    if (narrationShort && narrationShort !== lastDecision) {
-                        lastDecision = narrationShort;
-                        refreshActivity();
-                        sendMessage(narrationShort, 'assistant');
+                    // Per-turn grouping: the narration becomes the host message
+                    // for this turn's tool entries (or a minimal "Working…" host
+                    // when the model emitted no narration). Entries are appended
+                    // beneath it live and finalized in place.
+                    const hostIdx = ensureTurnMessage(narrationShort);
+                    const entryLabel = summarizeToolCall(toolCall.name, (() => { try {
+                        return JSON.parse(toolCall.paramsJson);
                     }
+                    catch {
+                        return {};
+                    } })());
+                    const entryIdx = turnToolCount;
+                    appendTurnTool(hostIdx, { label: entryLabel, status: 'running' });
+                    turnToolCount++;
                     const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolCall.raw}`;
                     let toolNameForMsg = toolCall.name;
                     let toolParamsForMsg = toolCall.paramsJson.slice(0, 120);
@@ -1261,8 +1264,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         const sig = toolName + '\n' + JSON.stringify(toolParams);
                         const priorOut = executedSigs.get(sig);
                         if (priorOut !== undefined) {
-                            stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → duplicate (skipped)`);
-                            refreshActivity();
+                            updateTurnTool(hostIdx, entryIdx, { status: 'duplicate', detail: 'duplicate (skipped)' });
                             currentPrompt = buildContinuation(contBase, '<tool_result>Duplicate call skipped: you already ran this EXACT call this turn and got: ' + priorOut.slice(0, 800) + '. Use that evidence — do something NEW (different file/range/tool) or give the final answer. Do not repeat identical calls.</tool_result>', 'Continue or give final answer.');
                             continue;
                         }
@@ -1289,23 +1291,17 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                                 ? `STOP retrying ${toolName} the same way — it has now failed ${streak} times in a row; repeating it will not work. Switch strategy entirely: diagnose the root cause from STDERR above, then take a DIFFERENT route (different directory/tool/method — e.g. unwritable dir -> TMPDIR/workspace, missing binary -> alternate tool or python fallback, missing path -> locate procedure, permission/tool limits -> another approach). If no route works, report blocked: what you tried and the exact error.`
                                 : 'The tool FAILED. Diagnose the STDERR above, fix the ROOT CAUSE (paths/cwd/TMPDIR from ENVIRONMENT, missing binary, wrong tool), and retry DIFFERENTLY — never resend the identical failing call. Do not give a final answer yet.';
                         currentPrompt = buildContinuation(contBase, '<tool_result>' + combined.substring(0, 3000) + '</tool_result>', continuation);
-                        // Mask successes into the activity counter; keep failures
-                        // visible individually (they need attention/retry).
                         const toolOut = combined.replace(/\s+/g, ' ').trim();
                         if (result.success) {
                             stagnantTurns = 0;
-                            activity[toolCategory(toolName)]++;
                             const digest = (outText || '').split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
-                            stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → OK${digest ? ` · ${digest.slice(0, 60)}` : ''}`);
-                            refreshActivity();
+                            updateTurnTool(hostIdx, entryIdx, { status: 'ok', ...(digest ? { detail: digest.slice(0, 300) } : {}) });
                         }
                         else {
                             failedTools++;
                             stagnantTurns++;
                             lastToolError = toolOut.slice(0, 200);
-                            stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → ERROR`);
-                            refreshActivity();
-                            sendMessage(`⚙ ${summarizeToolCall(toolName, toolParams)} failed\n${toolOut.slice(0, 300)}`, 'tool');
+                            updateTurnTool(hostIdx, entryIdx, { status: 'error', detail: toolOut.slice(0, 300) });
                         }
                         addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
                     }
@@ -1314,9 +1310,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         stagnantTurns++;
                         const errMsg = e.message || '';
                         lastToolError = errMsg.slice(0, 200);
-                        stepDetails.push(`${toolNameForMsg} → ERROR`);
-                        refreshActivity();
-                        sendMessage(`⚙ ${toolNameForMsg} failed\n${errMsg.slice(0, 300)}`, 'tool');
+                        updateTurnTool(hostIdx, entryIdx, { status: 'error', detail: errMsg.slice(0, 300) });
                         const isJsonErr = /JSON|Unexpected|Unterminated|invalid/i.test(errMsg);
                         currentPrompt = buildContinuation(contBase, '<tool_error>' + errMsg + '</tool_error>', (isJsonErr
                             ? 'Your previous tool call was truncated or had invalid JSON — it never ran. Resend ONE complete, SHORT tool call: properly closed <cod3x-tool>...</cod3x-tool> and <cod3x-params>{...}</cod3x-params> with valid JSON. If the command is long, split it into several shorter calls instead of one long string.'
@@ -1332,14 +1326,8 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
                         ? `Stopped after ${turnsUsed} turns with no progress${lastToolError ? ` — last tool error: ${lastToolError}` : ''}. Say "continue" with a hint, or redirect me to a different approach.`
                         : `Stopped after ${MAX_HARD_TURNS} turns without finishing${lastToolError ? ` — last tool error: ${lastToolError}` : ''}. Say "continue" to keep going, or tell me a different approach (e.g. a different directory).`;
                 }
-                const activitySummary = formatActivity(activity);
-                // Clear the workbench feed at turn end so it collapses away;
-                // the '+ N commands' summary line in the transcript remains.
-                setActivityDetails([]);
-                if (activitySummary) {
-                    sendMessage(activitySummary + (failedTools ? ` (${failedTools} failed)` : ''), 'system');
-                }
-                setActivityText('');
+                // No end-of-turn batch summary: each narration already carries
+                // its own collapsed "+ N tools" line in place.
                 sendMessage(finalResponse, 'assistant');
                 addStep('llm_request', 'Response complete', { responseLength: finalResponse.length });
             }
@@ -1356,8 +1344,6 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
             persistTabs();
             setIsThinking(false);
             setStreamingText('');
-            setActivityText('');
-            setActivityDetails([]);
             setStatusMessage('Ready');
         }
     }, [fileIndex, executeTool, streamResponse, sendMessage, logger, agentOrchestrator, platform, addStep, providerForm, llmFactory, persistAiSelection, messages, mode]);
@@ -1739,7 +1725,7 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         ? { ...s, provider: config.ai.provider, model: config.ai.model || '' }
         : s);
     const tabRects = computeTabRects(displayTabs, termWidth, activeSessionIdx);
-    return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, activityText: activityText, activityDetails: activityDetails, activityExpanded: activityExpanded, onToggleActivity: () => setActivityExpanded((v) => !v), tabRects: tabRects, onTapSession: switchSession, onCloseSession: (i) => { closeSessionTab(i); }, askPrompt: askPrompt, onAskPick: (i) => { if (askPrompt)
+    return (_jsxs(Box, { flexDirection: "column", height: Math.max(1, termHeight), children: [_jsx(Tabs, { tabs: displayTabs, activeIndex: activeSessionIdx, model: config.ai.model, provider: config.ai.provider, width: termWidth }), _jsx(Box, { flexDirection: "column", flexGrow: 1, children: _jsx(ChatInterface, { chromeRows: chromeRows, streamingText: streamingText, onToggleTurnTools: toggleTurnTools, tabRects: tabRects, onTapSession: switchSession, onCloseSession: (i) => { closeSessionTab(i); }, askPrompt: askPrompt, onAskPick: (i) => { if (askPrompt)
                         resolveAsk(askPrompt.options[i] ?? null); }, onAskAnswer: (text) => resolveAsk(text || null), pickerActive: !!picker || !!widget, onWidgetDismiss: () => setWidget(null), messages: messages, onSendMessage: handleSendMessage, onSlashCommand: handleSlashCommand, isThinking: isThinking, isStreaming: isStreaming, config: config, trail: mode === 'trail' ? trail : undefined }) }), picker && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "cyan", paddingX: 1, marginY: 1, children: [_jsx(Text, { bold: true, color: "cyan", children: picker.kind === 'model' ? 'Select model' : picker.kind === 'provider' ? 'Select provider' : picker.kind === 'settings' ? 'Settings' : 'Select theme' }), (() => {
                         const winSize = pickerWin;
                         // Keep the highlighted item inside the window: centre it when

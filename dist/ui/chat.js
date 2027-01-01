@@ -296,7 +296,7 @@ function wrapLines(text, width) {
         lines.push(...wrapParagraph(para, width));
     return lines.length ? lines : [''];
 }
-export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, activityText, activityDetails, activityExpanded, onToggleActivity, tabRects, onTapSession, onCloseSession, onWidgetDismiss, askPrompt, onAskPick, onAskAnswer: onAskAnswerProp, }) => {
+export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThinking, isStreaming, config, trail, pickerActive, chromeRows, streamingText, onToggleTurnTools, tabRects, onTapSession, onCloseSession, onWidgetDismiss, askPrompt, onAskPick, onAskAnswer: onAskAnswerProp, }) => {
     const [input, setInput] = useState('');
     const [cursor, setCursor] = useState(0);
     const [history, setHistory] = useState([]);
@@ -377,32 +377,15 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     // paletteOpen/suggestions here are render-state; the ref-state handler
     // below keeps editing correct regardless.
     const composerRows = INPUT_ROWS + 1; // hint line only (no composer box borders)
-    // WORKBENCH (borrowed space, OpenCode-style): tool calls and live
-    // output run in this fixed-height area BELOW the transcript; the
-    // super-agent's formatted final answer lands in the transcript
-    // above. Transcript budget always excludes these rows, so tool
-    // activity can never resize/resize-fight printed lines (no shake).
-    // Workbench grows with the terminal (uses space that would otherwise
-    // sit empty below the status bar on tall screens); still a FIXED
-    // reservation per height, so the transcript never resizes mid-turn.
-    const workbenchActive = !!(isThinking || isStreaming ||
-        (activityDetails && activityDetails.length > 0) ||
-        (activityText && activityText.trim()));
-    const WORKBENCH_ROWS = workbenchActive
-        ? Math.max(5, Math.min(10, Math.floor(termHeight * 0.28)))
-        : 0;
-    const streamCapLines = Math.max(1, WORKBENCH_ROWS - 1);
-    const streamDisplayText = streamingText
-        ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
-        : '';
-    // Live zone (spinner/activity/streaming statuses) gets 3 rows ALWAYS
-    // reserved — when they appear only mid-turn, the transcript window
-    // resizes against already-printed lines every token and Ink shakes.
-    // Streaming text itself now flows INTO the transcript window below
-    // (tail-following lines) instead of a competing growing box.
-    // Expanded masked-step details live INSIDE the workbench (tail-capped
-    // to its rows) — expanding them never resizes the transcript either.
-    const thinkingRows = WORKBENCH_ROWS;
+    // Per-turn grouping (OpenCode-style): each assistant narration carries
+    // its own tool calls beneath it in the transcript. The only borrowed
+    // rows left below the transcript are the ask_user prompt (and a single
+    // live status line while thinking) — never a shared progress feed.
+    const askRows = askPrompt ? 2 + askPrompt.options.length + 1 : 0;
+    const liveLine = !askPrompt && (isThinking || isStreaming) && !streamingText?.trim() ? 1 : 0;
+    const thinkingRows = askRows + liveLine;
+    const askRowsRef = useRef(askRows);
+    askRowsRef.current = askRows;
     // Panels (palette/trail) get only the rows actually left after chrome +
     // composer; otherwise opening the palette overflows small terminals
     // and the header scrolls off (shake). paletteItems additionally bounds
@@ -420,12 +403,34 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const rawLineBudget = Math.max(1, termHeight - (chromeRows ?? 4) - composerRows - paletteRows - trailRows - thinkingRows - 2);
     // Flatten the complete transcript to display lines and window it.
     // Nothing is elided or dropped: PgUp/PgDn moves the viewport,
-    // new messages snap back to the tail (follow mode).
+    // new messages snap back to the tail (follow mode). Tool entries are
+    // flattened with their narration: collapsed turns contribute ONE
+    // "+ N tools" line; expanded turns contribute one line per entry.
     const msgWrapWidth = Math.max(10, termWidth - 8); // bubble padding (4) + margin so overflow wraps instead of clipping
+    const turnToolsSummary = (m) => {
+        const tools = m.turnTools || [];
+        if (!tools.length)
+            return '';
+        const failed = tools.filter((t) => t.status === 'error').length;
+        return `+ ${tools.length} tool${tools.length === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''} · Ctrl+O`;
+    };
     const allLines = [];
     messages.forEach((m, idx) => {
         for (const ln of wrapLines(m.content, msgWrapWidth))
             allLines.push({ text: ln, role: m.role, msgIdx: idx });
+        if (m.role === 'assistant' && m.turnTools?.length) {
+            if (m.turnToolsExpanded) {
+                m.turnTools.forEach((t, ti) => {
+                    const mark = t.status === 'ok' ? '✓' : t.status === 'error' ? '✗' : t.status === 'duplicate' ? '⧉' : '●';
+                    const line = `${mark} ${t.label}${t.detail ? ` · ${t.detail}` : ''}`;
+                    for (const ln of wrapLines(line, msgWrapWidth))
+                        allLines.push({ text: ln, role: 'tool', msgIdx: idx, toolIdx: ti });
+                });
+            }
+            else {
+                allLines.push({ text: turnToolsSummary(m), role: 'tool', msgIdx: idx, isToolSummary: true });
+            }
+        }
     });
     const linesBudget = Math.max(1, rawLineBudget - (allLines.length > rawLineBudget ? 1 : 0));
     const maxScrollOffset = Math.max(0, allLines.length - linesBudget);
@@ -435,22 +440,44 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
     const visibleMessages = [];
     {
         let lastIdx = -1;
-        for (const e of allLines.slice(windowStart, windowEnd)) {
-            if (e.msgIdx === lastIdx && visibleMessages.length) {
+        for (let li = windowStart; li < windowEnd; li++) {
+            const e = allLines[li];
+            if (e.msgIdx === lastIdx && visibleMessages.length && !e.isToolSummary && e.toolIdx === undefined) {
                 visibleMessages[visibleMessages.length - 1].content += '\n' + e.text;
             }
+            else if (e.msgIdx === lastIdx && visibleMessages.length && (e.isToolSummary || e.toolIdx !== undefined)) {
+                const vm = visibleMessages[visibleMessages.length - 1];
+                const src = messages[e.msgIdx];
+                if (e.isToolSummary) {
+                    vm.turnTools = src.turnTools;
+                    vm.turnToolsExpanded = src.turnToolsExpanded;
+                }
+                else if (e.toolIdx !== undefined) {
+                    // Expanded entry line: attach the single entry it came from.
+                    const srcTool = src.turnTools?.[e.toolIdx];
+                    if (srcTool) {
+                        const existing = vm.turnTools || [];
+                        if (!existing.some((t) => t === srcTool))
+                            vm.turnTools = [...existing, srcTool];
+                        vm.turnToolsExpanded = true;
+                    }
+                }
+                vm._lastLineIdx = li;
+            }
             else {
-                visibleMessages.push({ role: e.role, content: e.text });
+                const srcMsg = messages[e.msgIdx];
+                visibleMessages.push({
+                    role: e.role,
+                    content: e.text,
+                    turnTools: e.isToolSummary || e.toolIdx !== undefined ? srcMsg.turnTools : undefined,
+                    turnToolsExpanded: e.isToolSummary || e.toolIdx !== undefined ? srcMsg.turnToolsExpanded : undefined,
+                    _firstLineIdx: li,
+                });
                 lastIdx = e.msgIdx;
             }
         }
     }
     const hiddenLinesAbove = windowStart;
-    let summaryIdx = -1;
-    visibleMessages.forEach((m, i) => {
-        if (m.role === 'system' && /^\+ \d/.test(m.content))
-            summaryIdx = i;
-    });
     const setCursorBoth = useCallback((pos) => {
         const clamped = Math.max(0, Math.min(pos, inputRef.current.length));
         cursorRef.current = clamped;
@@ -632,8 +659,8 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                 const chatLastRow = termHeight - belowChat;
                 const composerFirstRow = chatLastRow - INPUT_ROWS;
                 if (askPromptRef.current && onAskPick) {
-                    // Options render at the workbench top, one row each.
-                    const wbTop = composerFirstRow - WORKBENCH_ROWS;
+                    // Options render in the borrowed zone above the composer.
+                    const wbTop = composerFirstRow - (askRowsRef.current);
                     const oi = ty - (wbTop + 1);
                     if (oi >= 0 && oi < askPromptRef.current.options.length) {
                         onAskPick(oi);
@@ -649,10 +676,12 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
                     }
                     return;
                 }
-                if ((activityText || (activityDetails && activityDetails.length)) && onToggleActivity) {
-                    // Counter line is the workbench's bottom row (fixed position).
-                    if (ty === composerFirstRow - 1) {
-                        onToggleActivity();
+                // Tap a turn's "+ N tools" line (or its entries) to expand/collapse it.
+                if (onToggleTurnTools) {
+                    const lineIdx = windowStart + (ty - 1);
+                    const hit = allLines[lineIdx];
+                    if (hit && hit.isToolSummary) {
+                        onToggleTurnTools(hit.msgIdx);
                         return;
                     }
                 }
@@ -924,44 +953,25 @@ export const ChatInterface = ({ messages, onSendMessage, onSlashCommand, isThink
         stdout.on('resize', onResize);
         return () => { stdout.off?.('resize', onResize); };
     }, [stdout]);
-    // Workbench contents (borrowed space): progress feed / live stream
-    // tail / spinner / activity counter — shown only while a turn is
-    // active; collapses away (0 rows) when idle so the transcript and
-    // composer reclaim the space.
-    const workbenchNodes = [];
+    // Borrowed zone below the transcript: ONLY the ask_user prompt (with
+    // its options) and a single live status line while thinking. Tool
+    // calls now live in the transcript under their narration (per-turn
+    // grouping) — there is no shared progress feed anymore.
+    const borrowedNodes = [];
     if (askPrompt) {
-        workbenchNodes.push(_jsx(Text, { bold: true, color: "#00D4AA", children: fitText(`? ${askPrompt.question}`, Math.max(8, termWidth - 6)) }, "wq"));
+        borrowedNodes.push(_jsx(Text, { bold: true, color: "#00D4AA", children: fitText(`? ${askPrompt.question}`, Math.max(8, termWidth - 6)) }, "wq"));
         askPrompt.options.forEach((opt, i) => {
-            workbenchNodes.push(_jsx(Text, { color: i === askPrompt.index ? 'green' : 'gray', children: `${i === askPrompt.index ? '❯' : ' '} ${i + 1}. ${fitText(opt, Math.max(8, termWidth - 10))}` }, `wo${i}`));
+            borrowedNodes.push(_jsx(Text, { color: i === askPrompt.index ? 'green' : 'gray', children: `${i === askPrompt.index ? '❯' : ' '} ${i + 1}. ${fitText(opt, Math.max(8, termWidth - 10))}` }, `wo${i}`));
         });
-        workbenchNodes.push(_jsx(Text, { dimColor: true, children: "Type a number, tap an option, or type your own answer \u00B7 Esc dismiss" }, "wh"));
+        borrowedNodes.push(_jsx(Text, { dimColor: true, children: "Type a number, tap an option, or type your own answer \u00B7 Esc dismiss" }, "wh"));
     }
-    // Progress report feed: every lead-agent decision (▸) and tool/agent
-    // result line from this turn, latest last — collapsed shows the last
-    // 2, expanded (tap/Ctrl+O) shows 4. This is how the user follows
-    // every step the agent took, OpenCode-style.
-    const progressShown = activityExpanded ? Math.max(2, WORKBENCH_ROWS - 2) : Math.max(2, WORKBENCH_ROWS - 4);
-    (activityDetails || []).slice(-progressShown).forEach((d, i) => {
-        workbenchNodes.push(_jsx(Text, { dimColor: true, children: fitText(d, Math.max(8, termWidth - 6)) }, `w${i}`));
-    });
-    if (streamDisplayText) {
-        wrapLines(streamDisplayText, msgWrapWidth).slice(-3).forEach((ln, i) => {
-            workbenchNodes.push(_jsx(Text, { children: ln }, `ws${i}`));
-        });
+    else if (liveLine) {
+        borrowedNodes.push(isThinking
+            ? _jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }, "wspin")
+            : _jsx(Text, { color: "cyan", children: "Streaming..." }, "wspin"));
     }
-    if (!askPrompt) {
-        if (isThinking && !streamDisplayText) {
-            workbenchNodes.push(_jsxs(Text, { color: "yellow", children: [_jsx(Spinner, {}), " Thinking..."] }, "wspin"));
-        }
-        else if (isStreaming && !streamDisplayText) {
-            workbenchNodes.push(_jsx(Text, { color: "cyan", children: "Streaming..." }, "wspin"));
-        }
-    }
-    if (activityText) {
-        workbenchNodes.push(_jsx(Text, { dimColor: true, children: activityText }, "wact"));
-    }
-    const workbenchVisible = workbenchNodes.slice(-WORKBENCH_ROWS);
-    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenLinesAbove > 0 && (_jsx(Text, { dimColor: true, children: fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth)) })), visibleMessages.map((msg, idx) => (_jsx(React.Fragment, { children: _jsx(MessageBubble, { message: msg, config: config }) }, idx))), workbenchActive && (_jsx(Box, { flexDirection: "column", justifyContent: "flex-end", height: WORKBENCH_ROWS, paddingX: 2, children: workbenchVisible })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
+    const borrowedVisible = borrowedNodes.slice(-thinkingRows);
+    return (_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [_jsxs(Box, { flexDirection: "column", flexGrow: 1, children: [hiddenLinesAbove > 0 && (_jsx(Text, { dimColor: true, children: fitText(`… ${hiddenLinesAbove} lines above (PgUp/PgDn scroll)`, Math.max(8, termWidth)) })), visibleMessages.map((msg, idx) => (_jsx(React.Fragment, { children: _jsx(MessageBubble, { message: msg, config: config }) }, idx))), thinkingRows > 0 && (_jsx(Box, { flexDirection: "column", justifyContent: "flex-end", height: thinkingRows, paddingX: 2, children: borrowedVisible })), trail && trail.steps.length > 0 && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginY: 1, children: [_jsxs(Text, { bold: true, color: "magenta", children: ["Debug Trail (", trail.status, ")"] }), trail.steps.slice(-Math.max(1, trailItems)).map((step, i) => (_jsx(Text, { color: step.success ? 'green' : 'red', dimColor: i < trail.steps.length - 3, children: fitText(`${step.type}: ${step.description}`, Math.max(10, termWidth - 6)) }, i)))] }))] }), paletteOpen && (_jsxs(Box, { flexDirection: "column", borderStyle: "single", borderColor: "gray", paddingX: 1, marginBottom: 1, children: [suggestions.slice(paletteStart, paletteStart + Math.max(1, paletteItems)).map((c, i) => {
                         const gi = paletteStart + i;
                         return (_jsx(Text, { color: gi === paletteIndex ? 'green' : 'gray', children: fitText(`${gi === paletteIndex ? '❯ ' : '  '}/${c.name}${c.args ? ` ${c.args}` : ''} — ${c.description}`, Math.max(10, termWidth - 6)) }, c.name));
                     }), _jsx(Text, { dimColor: true, children: "\u2191\u2193 choose \u00B7 Tab complete \u00B7 Enter run" })] })), _jsx(Box, { paddingX: 1, flexDirection: "column", height: INPUT_ROWS, children: input === '' ? (_jsxs(_Fragment, { children: [_jsxs(Text, { backgroundColor: "#606060", children: [_jsxs(Text, { color: askPrompt ? 'yellow' : 'cyan', children: [askPrompt ? '?' : (isThinking ? '...' : '>'), " "] }), _jsx(Text, { inverse: true, children: " " }), _jsx(Text, { dimColor: true, children: fitText(askPrompt ? 'Type your answer… (or tap/press a number above)' : 'Ask Cod3x anything... (/help for commands)', Math.max(8, innerWidth - 3)) }), ' '.repeat(6)] }), Array.from({ length: INPUT_ROWS - 1 }).map((_, i) => (_jsx(Text, { backgroundColor: "#606060", children: ' '.repeat(Math.max(10, termWidth - 3)) }, i)))] })) : (Array.from({ length: INPUT_ROWS }).map((_, vi) => {
@@ -1091,9 +1101,19 @@ const MessageBubble = ({ message, config }) => {
     switch (message.role) {
         case 'user':
             return (_jsx(Box, { paddingX: 2, children: _jsx(Text, { color: "blue", children: message.content }) }));
-        case 'assistant':
+        case 'assistant': {
             // Shared by single-agent chat, swarm synthesis and streaming.
-            return (_jsx(Box, { paddingX: 2, flexDirection: "column", children: renderAssistantContent(message.content) }));
+            // Per-turn grouping: tool entries render directly beneath the
+            // narration that produced them — collapsed to one "+ N tools"
+            // line, expanded to one status line per call.
+            const tools = message.turnTools || [];
+            const failed = tools.filter((t) => t.status === 'error').length;
+            return (_jsxs(Box, { paddingX: 2, flexDirection: "column", children: [renderAssistantContent(message.content), tools.length > 0 && !message.turnToolsExpanded && (_jsx(Text, { dimColor: true, children: `+ ${tools.length} tool${tools.length === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''} · Ctrl+O` })), tools.length > 0 && message.turnToolsExpanded && tools.map((t, ti) => {
+                        const mark = t.status === 'ok' ? '✓' : t.status === 'error' ? '✗' : t.status === 'duplicate' ? '⧉' : '●';
+                        const color = t.status === 'error' ? 'red' : t.status === 'duplicate' ? 'yellow' : undefined;
+                        return (_jsx(Text, { dimColor: !color, color: color, children: `${mark} ${t.label}${t.detail ? ` · ${t.detail}` : ''}` }, ti));
+                    })] }));
+        }
         case 'system':
             return (_jsx(Box, { paddingX: 2, children: _jsx(Text, { color: colors.muted, children: message.content }) }));
         default:

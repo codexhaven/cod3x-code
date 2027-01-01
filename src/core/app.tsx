@@ -47,23 +47,7 @@ function applyTheme(config: Config, name: string): void {
   (config as any)._themeName = name;
 }
 
-type ActivityCounts = { commands: number; edits: number; reads: number; other: number };
-
-function toolCategory(name: string): keyof ActivityCounts {
-  if (['bash', 'spawn', 'eval_code'].includes(name) || name.startsWith('git_')) return 'commands';
-  if (['write_file', 'write_json', 'edit_file', 'generate_tests', 'refactor_code'].includes(name)) return 'edits';
-  if (['read_file', 'read_json', 'list_directory', 'glob_search', 'grep_search', 'find_files', 'file_stat', 'search_code', 'semantic_search', 'file_search', 'count_tokens', 'extract_imports', 'analyze_code', 'lint_code', 'find_dead_code'].includes(name)) return 'reads';
-  return 'other';
-}
-
-/** OpenCode-style masked activity summary: "+ 3 commands, 7 edits". */
-function formatActivity(c: ActivityCounts): string {
-  const parts: [keyof ActivityCounts, string][] = [
-    ['commands', 'command'], ['edits', 'edit'], ['reads', 'read'], ['other', 'tool'],
-  ];
-  const strs = parts.filter(([k]) => c[k] > 0).map(([k, s]) => `${c[k]} ${s}${c[k] === 1 ? '' : 's'}`);
-  return strs.length ? '+ ' + strs.join(', ') : '';
-}
+/** Per-turn tool grouping is rendered from ChatMessage.turnTools in chat.tsx. */
 
 /** Remove tool-call markup (complete or partial) from model text for display. */
 function stripToolMarkup(text: string): string {
@@ -169,9 +153,6 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const [isThinking, setIsThinking] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Ready');
   const [streamingText, setStreamingText] = useState('');
-  const [activityText, setActivityText] = useState('');
-  const [activityDetails, setActivityDetails] = useState<string[]>([]);
-  const [activityExpanded, setActivityExpanded] = useState(false);
   const [picker, setPicker] = useState<{ kind: 'model' | 'provider' | 'theme' | 'settings'; items: string[]; index: number } | null>(null);
   // Floating widget for slash-command output (/help, /sessions, /tools,
   // /doctor, confirmations…): rendered in a bordered float below the chat,
@@ -240,7 +221,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
   const widgetRows = widget ? 6 + widgetVisible : 0;
   const chromeRows = TAB_ROWS + STATUS_ROWS + pickerRows + formRows + widgetRows;
 
-  const { messages, sendMessage: conversationSendMessage, clearMessages, compact, loadMessages } = useConversation({
+  const { messages, sendMessage: conversationSendMessage, appendTurnTool, updateTurnTool, toggleTurnTools, clearMessages, compact, loadMessages } = useConversation({
     config,
     logger,
     memory,
@@ -854,8 +835,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
     }
 
     if (key.ctrl && input === 'o') {
-      // Expand/collapse the masked tool steps under the last summary.
-      setActivityExpanded((v) => !v);
+      // Expand/collapse the latest turn's tool entries.
+      const lastToolsIdx = [...messagesRef.current].map((m, i) => i).reverse().find((i) => (messagesRef.current[i] as any)?.turnTools?.length);
+      if (lastToolsIdx !== undefined) toggleTurnTools(lastToolsIdx);
     }
 
     if (key.ctrl && input === 't') {
@@ -1029,11 +1011,9 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
           let stagnantTurns = 0;
           let stoppedStagnant = false;
           let turnsUsed = 0;
-          // Masked cooking activity (OpenCode-style): successes collapse
-          // into a live "+ N commands, M edits" counter; failures stay
-          // visible individually below.
-          const activity: ActivityCounts = { commands: 0, edits: 0, reads: 0, other: 0 };
-          const stepDetails: string[] = [];
+          // Per-turn tool entries live on the narration message itself
+          // (OpenCode-style grouping): {msgIdx, toolIdx} tracks the entry
+          // currently running so its status can be finalized in place.
           let failedTools = 0;
           const failStreak: Record<string, number> = {};
           let toolsUsed = 0;
@@ -1071,16 +1051,34 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             return asksNext || claimsNoTask;
           };
           const executedSigs = new Map<string, string>();
-          let lastDecision = ''; 
-          setActivityExpanded(false);
-          const refreshActivity = () => {
-            const s = formatActivity(activity);
-            setActivityText(s ? s + (failedTools ? ` · ${failedTools} failed` : '') : '');
-            // Publish progress feed live so the workbench reports every
-            // step/decision as it happens, not only at turn end.
-            setActivityDetails([...stepDetails]);
+          let lastDecision = '';
+          // Index (in messages) of the narration message that owns the
+          // tool entries of the current model turn; -1 = none yet. The
+          // final answer message never receives entries.
+          let turnMsgIdx = -1;
+          let turnToolCount = 0;
+          const ensureTurnMessage = (narrationText: string): number => {
+            if (turnMsgIdx >= 0) {
+              if (narrationText && narrationText !== lastDecision) {
+                lastDecision = narrationText;
+                sendMessage(narrationText, 'assistant');
+                turnMsgIdx = messagesRef.current.length; // index the new message will occupy
+              }
+              return turnMsgIdx;
+            }
+            if (narrationText && narrationText !== lastDecision) {
+              lastDecision = narrationText;
+              sendMessage(narrationText, 'assistant');
+              turnMsgIdx = messagesRef.current.length;
+            } else {
+              // No narration this turn: host the entries on a minimal
+              // assistant message so tools still group under a turn.
+              sendMessage('Working…', 'assistant');
+              turnMsgIdx = messagesRef.current.length;
+            }
+            turnToolCount = 0;
+            return turnMsgIdx;
           };
-          setActivityText('');
 
           for (let turn = 0; turn < MAX_HARD_TURNS; turn++) {
             turnsUsed = turn + 1;
@@ -1230,17 +1228,15 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
             const narrationRaw = stripToolMarkup(response).trim();
             const narration = cleanNarration(narrationRaw);
             const narrationShort = narration.length > 600 ? narration.slice(0, 600) + '…' : narration;
-            // Main-stage narration: post the FULL lead narration block in
-            // transcript flow order (scroll follows down as work proceeds).
-            // Only skip a block identical to the immediately previous one —
-            // genuine repeats elsewhere stay visible. Tool execution and
-            // result digests stay in the workbench feed below; the full
-            // narration also goes back to the model via contBase.
-            if (narrationShort && narrationShort !== lastDecision) {
-              lastDecision = narrationShort;
-              refreshActivity();
-              sendMessage(narrationShort, 'assistant');
-            }
+            // Per-turn grouping: the narration becomes the host message
+            // for this turn's tool entries (or a minimal "Working…" host
+            // when the model emitted no narration). Entries are appended
+            // beneath it live and finalized in place.
+            const hostIdx = ensureTurnMessage(narrationShort);
+            const entryLabel = summarizeToolCall(toolCall.name, (() => { try { return JSON.parse(toolCall.paramsJson); } catch { return {}; } })());
+            const entryIdx = turnToolCount;
+            appendTurnTool(hostIdx, { label: entryLabel, status: 'running' });
+            turnToolCount++;
             const contBase = `${narrationShort ? narrationShort + '\n' : ''}${toolCall.raw}`;
 
             let toolNameForMsg = toolCall.name;
@@ -1265,8 +1261,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               const sig = toolName + '\n' + JSON.stringify(toolParams);
               const priorOut = executedSigs.get(sig);
               if (priorOut !== undefined) {
-                stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → duplicate (skipped)`);
-                refreshActivity();
+                updateTurnTool(hostIdx, entryIdx, { status: 'duplicate', detail: 'duplicate (skipped)' });
                 currentPrompt = buildContinuation(contBase, '<tool_result>Duplicate call skipped: you already ran this EXACT call this turn and got: ' + priorOut.slice(0, 800) + '. Use that evidence — do something NEW (different file/range/tool) or give the final answer. Do not repeat identical calls.</tool_result>', 'Continue or give final answer.');
                 continue;
               }
@@ -1295,22 +1290,16 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
                   : 'The tool FAILED. Diagnose the STDERR above, fix the ROOT CAUSE (paths/cwd/TMPDIR from ENVIRONMENT, missing binary, wrong tool), and retry DIFFERENTLY — never resend the identical failing call. Do not give a final answer yet.';
               currentPrompt = buildContinuation(contBase, '<tool_result>' + combined.substring(0, 3000) + '</tool_result>', continuation);
 
-              // Mask successes into the activity counter; keep failures
-              // visible individually (they need attention/retry).
               const toolOut = combined.replace(/\s+/g, ' ').trim();
               if (result.success) {
                 stagnantTurns = 0;
-                activity[toolCategory(toolName)]++;
                 const digest = (outText || '').split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
-                stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → OK${digest ? ` · ${digest.slice(0, 60)}` : ''}`);
-                refreshActivity();
+                updateTurnTool(hostIdx, entryIdx, { status: 'ok', ...(digest ? { detail: digest.slice(0, 300) } : {}) });
               } else {
                 failedTools++;
                 stagnantTurns++;
                 lastToolError = toolOut.slice(0, 200);
-                stepDetails.push(`${summarizeToolCall(toolName, toolParams)} → ERROR`);
-                refreshActivity();
-                sendMessage(`⚙ ${summarizeToolCall(toolName, toolParams)} failed\n${toolOut.slice(0, 300)}`, 'tool');
+                updateTurnTool(hostIdx, entryIdx, { status: 'error', detail: toolOut.slice(0, 300) });
               }
 
               addStep('tool_call', `${toolName} result`, { success: result.success, outputLength: result.output?.length });
@@ -1319,9 +1308,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               stagnantTurns++;
               const errMsg = (e as Error).message || '';
               lastToolError = errMsg.slice(0, 200);
-              stepDetails.push(`${toolNameForMsg} → ERROR`);
-              refreshActivity();
-              sendMessage(`⚙ ${toolNameForMsg} failed\n${errMsg.slice(0, 300)}`, 'tool');
+              updateTurnTool(hostIdx, entryIdx, { status: 'error', detail: errMsg.slice(0, 300) });
               const isJsonErr = /JSON|Unexpected|Unterminated|invalid/i.test(errMsg);
               currentPrompt = buildContinuation(contBase, '<tool_error>' + errMsg + '</tool_error>', (isJsonErr
                 ? 'Your previous tool call was truncated or had invalid JSON — it never ran. Resend ONE complete, SHORT tool call: properly closed <cod3x-tool>...</cod3x-tool> and <cod3x-params>{...}</cod3x-params> with valid JSON. If the command is long, split it into several shorter calls instead of one long string.'
@@ -1338,14 +1325,8 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
               : `Stopped after ${MAX_HARD_TURNS} turns without finishing${lastToolError ? ` — last tool error: ${lastToolError}` : ''}. Say "continue" to keep going, or tell me a different approach (e.g. a different directory).`;
           }
           
-          const activitySummary = formatActivity(activity);
-          // Clear the workbench feed at turn end so it collapses away;
-          // the '+ N commands' summary line in the transcript remains.
-          setActivityDetails([]);
-          if (activitySummary) {
-            sendMessage(activitySummary + (failedTools ? ` (${failedTools} failed)` : ''), 'system');
-          }
-          setActivityText('');
+          // No end-of-turn batch summary: each narration already carries
+          // its own collapsed "+ N tools" line in place.
           sendMessage(finalResponse, 'assistant');
           addStep('llm_request', 'Response complete', { responseLength: finalResponse.length });
         }
@@ -1360,8 +1341,6 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         persistTabs();
         setIsThinking(false);
         setStreamingText('');
-        setActivityText('');
-        setActivityDetails([]);
         setStatusMessage('Ready');
       }
     },
@@ -1777,10 +1756,7 @@ export const Cod3xApp: React.FC<Cod3xAppProps> = ({
         <ChatInterface
           chromeRows={chromeRows}
           streamingText={streamingText}
-          activityText={activityText}
-          activityDetails={activityDetails}
-          activityExpanded={activityExpanded}
-          onToggleActivity={() => setActivityExpanded((v) => !v)}
+          onToggleTurnTools={toggleTurnTools}
           tabRects={tabRects}
           onTapSession={switchSession}
           onCloseSession={(i) => { closeSessionTab(i); }}

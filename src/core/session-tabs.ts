@@ -13,7 +13,7 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import os from 'os';
-import type { ChatMessage } from '@codex-types/index';
+import type { ChatMessage, TurnToolEntry } from '@codex-types/index';
 
 export interface PersistedSessionTab {
   id: number;
@@ -43,6 +43,28 @@ const MAX_CONTENT = 12000;
 const MAX_PENDING = 4000;
 const MAX_EVIDENCE = 12;
 const MAX_EVIDENCE_EACH = 1200;
+const MAX_TURN_TOOLS = 40;
+const MAX_TURN_TOOL_LABEL = 220;
+const MAX_TURN_TOOL_DETAIL = 600;
+
+function sanitizeTurnTools(raw: unknown): TurnToolEntry[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const statuses = new Set(['ok', 'error', 'duplicate', 'running']);
+  const out: TurnToolEntry[] = [];
+  for (const t of raw.slice(0, MAX_TURN_TOOLS)) {
+    if (!t || typeof t !== 'object') continue;
+    const label = String((t as any).label || '').trim();
+    const status = String((t as any).status || '');
+    if (!label || !statuses.has(status)) continue;
+    const detail = String((t as any).detail || '').trim();
+    out.push({
+      label: label.slice(0, MAX_TURN_TOOL_LABEL),
+      status: status as TurnToolEntry['status'],
+      ...(detail ? { detail: detail.slice(0, MAX_TURN_TOOL_DETAIL) } : {}),
+    });
+  }
+  return out.length ? out : undefined;
+}
 
 export function sessionsFilePath(): string {
   const dataHome = process.env.COD3X_HOME || path.join(os.homedir(), '.cod3x');
@@ -58,7 +80,12 @@ function sanitizeMessages(raw: unknown): ChatMessage[] {
     const role = String((m as any).role || '');
     const content = String((m as any).content ?? '');
     if (!roles.has(role) || !content.trim()) continue;
-    out.push({ role: role as ChatMessage['role'], content: content.slice(0, MAX_CONTENT) });
+    const turnTools = role === 'assistant' ? sanitizeTurnTools((m as any).turnTools) : undefined;
+    out.push({
+      role: role as ChatMessage['role'],
+      content: content.slice(0, MAX_CONTENT),
+      ...(turnTools ? { turnTools } : {}),
+    });
   }
   return out;
 }

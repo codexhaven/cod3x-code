@@ -13,6 +13,43 @@ export function useConversation({ config, logger, memory }) {
         memory.addMessage(role, content).catch(() => { });
         logger.debug('Message added', { role, contentLength: content.length });
     }, [logger, memory]);
+    /** Append/update a tool entry on an assistant message (OpenCode-style:
+     *  tool calls render collapsed beneath the narration that produced them). */
+    const appendTurnTool = useCallback((msgIdx, entry) => {
+        setMessages((prev) => {
+            if (msgIdx < 0 || msgIdx >= prev.length)
+                return prev;
+            const next = [...prev];
+            const msg = next[msgIdx];
+            if (msg.role !== 'assistant')
+                return prev;
+            next[msgIdx] = { ...msg, turnTools: [...(msg.turnTools || []), entry] };
+            return next;
+        });
+    }, []);
+    const updateTurnTool = useCallback((msgIdx, toolIdx, patch) => {
+        setMessages((prev) => {
+            if (msgIdx < 0 || msgIdx >= prev.length)
+                return prev;
+            const msg = prev[msgIdx];
+            if (msg.role !== 'assistant' || !msg.turnTools || toolIdx < 0 || toolIdx >= msg.turnTools.length)
+                return prev;
+            const tools = [...msg.turnTools];
+            tools[toolIdx] = { ...tools[toolIdx], ...patch };
+            const next = [...prev];
+            next[msgIdx] = { ...msg, turnTools: tools };
+            return next;
+        });
+    }, []);
+    const toggleTurnTools = useCallback((msgIdx) => {
+        setMessages((prev) => {
+            if (msgIdx < 0 || msgIdx >= prev.length)
+                return prev;
+            const next = [...prev];
+            next[msgIdx] = { ...next[msgIdx], turnToolsExpanded: !next[msgIdx].turnToolsExpanded };
+            return next;
+        });
+    }, []);
     const clearMessages = useCallback(() => {
         setMessages([]);
         logger.debug('Conversation cleared');
@@ -30,7 +67,7 @@ export function useConversation({ config, logger, memory }) {
         setMessages([{ role: 'system', content: `[Summary by Cod3x] ${summary}` }]);
         await memory.compact();
     }, [messages, logger, memory]);
-    return { messages, sendMessage, clearMessages, compact, loadMessages };
+    return { messages, sendMessage, appendTurnTool, updateTurnTool, toggleTurnTools, clearMessages, compact, loadMessages };
 }
 export default useConversation;
 //# sourceMappingURL=use-conversation.js.map

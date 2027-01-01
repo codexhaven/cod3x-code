@@ -53,12 +53,23 @@ export interface LLMOptions {
   tools?: ToolDefinition[];
 }
 
+/** One display entry for a tool call executed under an assistant turn (OpenCode-style grouping). */
+export interface TurnToolEntry {
+  label: string;
+  status: 'ok' | 'error' | 'duplicate' | 'running';
+  detail?: string;
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
   name?: string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
+  /** Tool calls made by this assistant turn, rendered collapsed beneath it. */
+  turnTools?: TurnToolEntry[];
+  /** Ctrl+O expansion for this turn's tool entries (terminal-only UI state). */
+  turnToolsExpanded?: boolean;
 }
 
 // ─── Tool Types ───

@@ -27,13 +27,8 @@ interface ChatInterfaceProps {
   chromeRows?: number;
   /** Live assistant text while streaming (tool markup already stripped). */
   streamingText?: string;
-  /** Masked cooking counter while tools run ("+ 2 commands, 1 edit"). */
-  activityText?: string;
-  /** Per-step details revealed under the masked summary (Ctrl+O). */
-  activityDetails?: string[];
-  activityExpanded?: boolean;
-  /** Toggle masked-step details (tap on the '+ N commands' line). */
-  onToggleActivity?: () => void;
+  /** Toggle one turn's tool-entry expansion (tap on its +N line / Ctrl+O on latest). */
+  onToggleTurnTools?: (msgIdx: number) => void;
   /** Tap hit-rects (1-based columns) for session tabs on the top row. */
   tabRects?: { start: number; end: number; index?: number; closeStart?: number }[];
   /** Switch session by tab tap (touch terminals). */
@@ -280,10 +275,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   pickerActive,
   chromeRows,
   streamingText,
-  activityText,
-  activityDetails,
-  activityExpanded,
-  onToggleActivity,
+  onToggleTurnTools,
   tabRects,
   onTapSession,
   onCloseSession,
@@ -372,34 +364,15 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   // paletteOpen/suggestions here are render-state; the ref-state handler
   // below keeps editing correct regardless.
   const composerRows = INPUT_ROWS + 1; // hint line only (no composer box borders)
-  // WORKBENCH (borrowed space, OpenCode-style): tool calls and live
-  // output run in this fixed-height area BELOW the transcript; the
-  // super-agent's formatted final answer lands in the transcript
-  // above. Transcript budget always excludes these rows, so tool
-  // activity can never resize/resize-fight printed lines (no shake).
-  // Workbench grows with the terminal (uses space that would otherwise
-  // sit empty below the status bar on tall screens); still a FIXED
-  // reservation per height, so the transcript never resizes mid-turn.
-  const workbenchActive = !!(
-    isThinking || isStreaming ||
-    (activityDetails && activityDetails.length > 0) ||
-    (activityText && activityText.trim())
-  );
-  const WORKBENCH_ROWS = workbenchActive
-    ? Math.max(5, Math.min(10, Math.floor(termHeight * 0.28)))
-    : 0;
-  const streamCapLines = Math.max(1, WORKBENCH_ROWS - 1);
-  const streamDisplayText = streamingText
-    ? tailWrappedLines(streamingText, Math.max(10, termWidth - 8), streamCapLines)
-    : '';
-  // Live zone (spinner/activity/streaming statuses) gets 3 rows ALWAYS
-  // reserved — when they appear only mid-turn, the transcript window
-  // resizes against already-printed lines every token and Ink shakes.
-  // Streaming text itself now flows INTO the transcript window below
-  // (tail-following lines) instead of a competing growing box.
-  // Expanded masked-step details live INSIDE the workbench (tail-capped
-  // to its rows) — expanding them never resizes the transcript either.
-  const thinkingRows = WORKBENCH_ROWS;
+  // Per-turn grouping (OpenCode-style): each assistant narration carries
+  // its own tool calls beneath it in the transcript. The only borrowed
+  // rows left below the transcript are the ask_user prompt (and a single
+  // live status line while thinking) — never a shared progress feed.
+  const askRows = askPrompt ? 2 + askPrompt.options.length + 1 : 0;
+  const liveLine = !askPrompt && (isThinking || isStreaming) && !streamingText?.trim() ? 1 : 0;
+  const thinkingRows = askRows + liveLine;
+  const askRowsRef = useRef(askRows);
+  askRowsRef.current = askRows;
   // Panels (palette/trail) get only the rows actually left after chrome +
   // composer; otherwise opening the palette overflows small terminals
   // and the header scrolls off (shake). paletteItems additionally bounds
@@ -420,34 +393,73 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   );
   // Flatten the complete transcript to display lines and window it.
   // Nothing is elided or dropped: PgUp/PgDn moves the viewport,
-  // new messages snap back to the tail (follow mode).
+  // new messages snap back to the tail (follow mode). Tool entries are
+  // flattened with their narration: collapsed turns contribute ONE
+  // "+ N tools" line; expanded turns contribute one line per entry.
   const msgWrapWidth = Math.max(10, termWidth - 8); // bubble padding (4) + margin so overflow wraps instead of clipping
-  const allLines: { text: string; role: ChatMessage['role']; msgIdx: number }[] = [];
+  const turnToolsSummary = (m: ChatMessage): string => {
+    const tools = m.turnTools || [];
+    if (!tools.length) return '';
+    const failed = tools.filter((t) => t.status === 'error').length;
+    return `+ ${tools.length} tool${tools.length === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''} · Ctrl+O`;
+  };
+  const allLines: { text: string; role: ChatMessage['role']; msgIdx: number; toolIdx?: number; isToolSummary?: boolean }[] = [];
   messages.forEach((m, idx) => {
     for (const ln of wrapLines(m.content, msgWrapWidth)) allLines.push({ text: ln, role: m.role, msgIdx: idx });
+    if (m.role === 'assistant' && m.turnTools?.length) {
+      if (m.turnToolsExpanded) {
+        m.turnTools.forEach((t, ti) => {
+          const mark = t.status === 'ok' ? '✓' : t.status === 'error' ? '✗' : t.status === 'duplicate' ? '⧉' : '●';
+          const line = `${mark} ${t.label}${t.detail ? ` · ${t.detail}` : ''}`;
+          for (const ln of wrapLines(line, msgWrapWidth)) allLines.push({ text: ln, role: 'tool' as const, msgIdx: idx, toolIdx: ti });
+        });
+      } else {
+        allLines.push({ text: turnToolsSummary(m), role: 'tool', msgIdx: idx, isToolSummary: true });
+      }
+    }
   });
   const linesBudget = Math.max(1, rawLineBudget - (allLines.length > rawLineBudget ? 1 : 0));
   const maxScrollOffset = Math.max(0, allLines.length - linesBudget);
   const effScrollOffset = Math.min(scrollOffset, maxScrollOffset);
   const windowEnd = allLines.length - effScrollOffset;
   const windowStart = Math.max(0, windowEnd - linesBudget);
-  const visibleMessages: ChatMessage[] = [];
+  const visibleMessages: (ChatMessage & { _firstLineIdx: number })[] = [];
   {
     let lastIdx = -1;
-    for (const e of allLines.slice(windowStart, windowEnd)) {
-      if (e.msgIdx === lastIdx && visibleMessages.length) {
+    for (let li = windowStart; li < windowEnd; li++) {
+      const e = allLines[li];
+      if (e.msgIdx === lastIdx && visibleMessages.length && !e.isToolSummary && e.toolIdx === undefined) {
         visibleMessages[visibleMessages.length - 1].content += '\n' + e.text;
+      } else if (e.msgIdx === lastIdx && visibleMessages.length && (e.isToolSummary || e.toolIdx !== undefined)) {
+        const vm = visibleMessages[visibleMessages.length - 1];
+        const src = messages[e.msgIdx];
+        if (e.isToolSummary) {
+          vm.turnTools = src.turnTools;
+          vm.turnToolsExpanded = src.turnToolsExpanded;
+        } else if (e.toolIdx !== undefined) {
+          // Expanded entry line: attach the single entry it came from.
+          const srcTool = src.turnTools?.[e.toolIdx];
+          if (srcTool) {
+            const existing = vm.turnTools || [];
+            if (!existing.some((t) => t === srcTool)) vm.turnTools = [...existing, srcTool];
+            vm.turnToolsExpanded = true;
+          }
+        }
+        (vm as any)._lastLineIdx = li;
       } else {
-        visibleMessages.push({ role: e.role, content: e.text });
+        const srcMsg = messages[e.msgIdx];
+        visibleMessages.push({
+          role: e.role,
+          content: e.text,
+          turnTools: e.isToolSummary || e.toolIdx !== undefined ? srcMsg.turnTools : undefined,
+          turnToolsExpanded: e.isToolSummary || e.toolIdx !== undefined ? srcMsg.turnToolsExpanded : undefined,
+          _firstLineIdx: li,
+        } as ChatMessage & { _firstLineIdx: number });
         lastIdx = e.msgIdx;
       }
     }
   }
   const hiddenLinesAbove = windowStart;
-  let summaryIdx = -1;
-  visibleMessages.forEach((m, i) => {
-    if (m.role === 'system' && /^\+ \d/.test(m.content)) summaryIdx = i;
-  });
 
   const setCursorBoth = useCallback((pos: number) => {
     const clamped = Math.max(0, Math.min(pos, inputRef.current.length));
@@ -612,8 +624,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         const chatLastRow = termHeight - belowChat;
         const composerFirstRow = chatLastRow - INPUT_ROWS;
         if (askPromptRef.current && onAskPick) {
-          // Options render at the workbench top, one row each.
-          const wbTop = composerFirstRow - WORKBENCH_ROWS;
+          // Options render in the borrowed zone above the composer.
+          const wbTop = composerFirstRow - (askRowsRef.current);
           const oi = ty - (wbTop + 1);
           if (oi >= 0 && oi < askPromptRef.current.options.length) { onAskPick(oi); return; }
         }
@@ -626,9 +638,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           }
           return;
         }
-        if ((activityText || (activityDetails && activityDetails.length)) && onToggleActivity) {
-          // Counter line is the workbench's bottom row (fixed position).
-          if (ty === composerFirstRow - 1) { onToggleActivity(); return; }
+        // Tap a turn's "+ N tools" line (or its entries) to expand/collapse it.
+        if (onToggleTurnTools) {
+          const lineIdx = windowStart + (ty - 1);
+          const hit = allLines[lineIdx];
+          if (hit && hit.isToolSummary) { onToggleTurnTools(hit.msgIdx); return; }
         }
         return;
       }
@@ -861,46 +875,27 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
     return () => { stdout.off?.('resize', onResize); };
   }, [stdout]);
 
-  // Workbench contents (borrowed space): progress feed / live stream
-  // tail / spinner / activity counter — shown only while a turn is
-  // active; collapses away (0 rows) when idle so the transcript and
-  // composer reclaim the space.
-  const workbenchNodes: React.ReactNode[] = [];
+  // Borrowed zone below the transcript: ONLY the ask_user prompt (with
+  // its options) and a single live status line while thinking. Tool
+  // calls now live in the transcript under their narration (per-turn
+  // grouping) — there is no shared progress feed anymore.
+  const borrowedNodes: React.ReactNode[] = [];
   if (askPrompt) {
-    workbenchNodes.push(<Text key="wq" bold color="#00D4AA">{fitText(`? ${askPrompt.question}`, Math.max(8, termWidth - 6))}</Text>);
+    borrowedNodes.push(<Text key="wq" bold color="#00D4AA">{fitText(`? ${askPrompt.question}`, Math.max(8, termWidth - 6))}</Text>);
     askPrompt.options.forEach((opt, i) => {
-      workbenchNodes.push(
+      borrowedNodes.push(
         <Text key={`wo${i}`} color={i === askPrompt.index ? 'green' : 'gray'}>
           {`${i === askPrompt.index ? '❯' : ' '} ${i + 1}. ${fitText(opt, Math.max(8, termWidth - 10))}`}
         </Text>,
       );
     });
-    workbenchNodes.push(<Text key="wh" dimColor>Type a number, tap an option, or type your own answer · Esc dismiss</Text>);
+    borrowedNodes.push(<Text key="wh" dimColor>Type a number, tap an option, or type your own answer · Esc dismiss</Text>);
+  } else if (liveLine) {
+    borrowedNodes.push(isThinking
+      ? <Text key="wspin" color="yellow"><Spinner /> Thinking...</Text>
+      : <Text key="wspin" color="cyan">Streaming...</Text>);
   }
-  // Progress report feed: every lead-agent decision (▸) and tool/agent
-  // result line from this turn, latest last — collapsed shows the last
-  // 2, expanded (tap/Ctrl+O) shows 4. This is how the user follows
-  // every step the agent took, OpenCode-style.
-  const progressShown = activityExpanded ? Math.max(2, WORKBENCH_ROWS - 2) : Math.max(2, WORKBENCH_ROWS - 4);
-  (activityDetails || []).slice(-progressShown).forEach((d, i) => {
-    workbenchNodes.push(<Text key={`w${i}`} dimColor>{fitText(d, Math.max(8, termWidth - 6))}</Text>);
-  });
-  if (streamDisplayText) {
-    wrapLines(streamDisplayText, msgWrapWidth).slice(-3).forEach((ln, i) => {
-      workbenchNodes.push(<Text key={`ws${i}`}>{ln}</Text>);
-    });
-  }
-  if (!askPrompt) {
-    if (isThinking && !streamDisplayText) {
-      workbenchNodes.push(<Text key="wspin" color="yellow"><Spinner /> Thinking...</Text>);
-    } else if (isStreaming && !streamDisplayText) {
-      workbenchNodes.push(<Text key="wspin" color="cyan">Streaming...</Text>);
-    }
-  }
-  if (activityText) {
-    workbenchNodes.push(<Text key="wact" dimColor>{activityText}</Text>);
-  }
-  const workbenchVisible = workbenchNodes.slice(-WORKBENCH_ROWS);
+  const borrowedVisible = borrowedNodes.slice(-thinkingRows);
 
   return (
     <Box flexDirection="column" flexGrow={1}>
@@ -915,11 +910,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
           </React.Fragment>
         ))}
         
-      {/* Workbench — borrowed space where tool calls live/stream;
-          the formatted final answer lands in the transcript above. */}
-      {workbenchActive && (
-        <Box flexDirection="column" justifyContent="flex-end" height={WORKBENCH_ROWS} paddingX={2}>
-          {workbenchVisible}
+      {/* Borrowed zone: ask_user prompt / live status only. Tool calls
+          render in the transcript under the narration that made them. */}
+      {thinkingRows > 0 && (
+        <Box flexDirection="column" justifyContent="flex-end" height={thinkingRows} paddingX={2}>
+          {borrowedVisible}
         </Box>
       )}
 
@@ -1120,13 +1115,31 @@ const MessageBubble: React.FC<{ message: ChatMessage; config: Config }> = ({ mes
           <Text color="blue">{message.content}</Text>
         </Box>
       );
-    case 'assistant':
+    case 'assistant': {
       // Shared by single-agent chat, swarm synthesis and streaming.
+      // Per-turn grouping: tool entries render directly beneath the
+      // narration that produced them — collapsed to one "+ N tools"
+      // line, expanded to one status line per call.
+      const tools = message.turnTools || [];
+      const failed = tools.filter((t) => t.status === 'error').length;
       return (
         <Box paddingX={2} flexDirection="column">
           {renderAssistantContent(message.content)}
+          {tools.length > 0 && !message.turnToolsExpanded && (
+            <Text dimColor>{`+ ${tools.length} tool${tools.length === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''} · Ctrl+O`}</Text>
+          )}
+          {tools.length > 0 && message.turnToolsExpanded && tools.map((t, ti) => {
+            const mark = t.status === 'ok' ? '✓' : t.status === 'error' ? '✗' : t.status === 'duplicate' ? '⧉' : '●';
+            const color = t.status === 'error' ? 'red' : t.status === 'duplicate' ? 'yellow' : undefined;
+            return (
+              <Text key={ti} dimColor={!color} color={color}>
+                {`${mark} ${t.label}${t.detail ? ` · ${t.detail}` : ''}`}
+              </Text>
+            );
+          })}
         </Box>
       );
+    }
     case 'system':
       return (
         <Box paddingX={2}>

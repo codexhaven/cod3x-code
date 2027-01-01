@@ -17,6 +17,30 @@ const MAX_CONTENT = 12000;
 const MAX_PENDING = 4000;
 const MAX_EVIDENCE = 12;
 const MAX_EVIDENCE_EACH = 1200;
+const MAX_TURN_TOOLS = 40;
+const MAX_TURN_TOOL_LABEL = 220;
+const MAX_TURN_TOOL_DETAIL = 600;
+function sanitizeTurnTools(raw) {
+    if (!Array.isArray(raw))
+        return undefined;
+    const statuses = new Set(['ok', 'error', 'duplicate', 'running']);
+    const out = [];
+    for (const t of raw.slice(0, MAX_TURN_TOOLS)) {
+        if (!t || typeof t !== 'object')
+            continue;
+        const label = String(t.label || '').trim();
+        const status = String(t.status || '');
+        if (!label || !statuses.has(status))
+            continue;
+        const detail = String(t.detail || '').trim();
+        out.push({
+            label: label.slice(0, MAX_TURN_TOOL_LABEL),
+            status: status,
+            ...(detail ? { detail: detail.slice(0, MAX_TURN_TOOL_DETAIL) } : {}),
+        });
+    }
+    return out.length ? out : undefined;
+}
 export function sessionsFilePath() {
     const dataHome = process.env.COD3X_HOME || path.join(os.homedir(), '.cod3x');
     return path.join(dataHome, 'sessions.json');
@@ -33,7 +57,12 @@ function sanitizeMessages(raw) {
         const content = String(m.content ?? '');
         if (!roles.has(role) || !content.trim())
             continue;
-        out.push({ role: role, content: content.slice(0, MAX_CONTENT) });
+        const turnTools = role === 'assistant' ? sanitizeTurnTools(m.turnTools) : undefined;
+        out.push({
+            role: role,
+            content: content.slice(0, MAX_CONTENT),
+            ...(turnTools ? { turnTools } : {}),
+        });
     }
     return out;
 }

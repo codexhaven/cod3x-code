@@ -22,13 +22,8 @@ interface ChatInterfaceProps {
     chromeRows?: number;
     /** Live assistant text while streaming (tool markup already stripped). */
     streamingText?: string;
-    /** Masked cooking counter while tools run ("+ 2 commands, 1 edit"). */
-    activityText?: string;
-    /** Per-step details revealed under the masked summary (Ctrl+O). */
-    activityDetails?: string[];
-    activityExpanded?: boolean;
-    /** Toggle masked-step details (tap on the '+ N commands' line). */
-    onToggleActivity?: () => void;
+    /** Toggle one turn's tool-entry expansion (tap on its +N line / Ctrl+O on latest). */
+    onToggleTurnTools?: (msgIdx: number) => void;
     /** Tap hit-rects (1-based columns) for session tabs on the top row. */
     tabRects?: {
         start: number;
