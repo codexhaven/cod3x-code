@@ -76,7 +76,7 @@ export declare class ConfigLoader {
      * Apply environment variable overrides
      */
     private applyEnvironmentOverrides;
-    /** Map removed opencode-proxy settings from old config files onto custom. */
+    /** Map removed opencode-proxy settings from old config files onto the free local lane. */
     private normalizeLegacyConfig;
     /**
      * Deep merge partial config into current config

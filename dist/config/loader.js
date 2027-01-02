@@ -108,7 +108,7 @@ export class ConfigLoader {
         this.applyPersistedSelection();
         // Environment variable overrides
         this.applyEnvironmentOverrides();
-        // Migrate legacy configs (opencode-proxy was removed; custom is default)
+        // Migrate legacy configs (opencode-proxy was removed; free local lane is default)
         this.normalizeLegacyConfig();
         // Platform-specific adjustments
         this.applyPlatformDefaults(platformInfo.type);
@@ -277,8 +277,8 @@ export class ConfigLoader {
         const env = process.env;
         // AI configuration
         if (env.COD3X_PROVIDER) {
-            // 'opencode-proxy' was removed; map any legacy setting to custom.
-            this.config.ai.provider = (env.COD3X_PROVIDER === 'opencode-proxy' ? 'custom' : env.COD3X_PROVIDER);
+            // 'opencode-proxy' was removed; map any legacy setting to the free local lane.
+            this.config.ai.provider = (env.COD3X_PROVIDER === 'opencode-proxy' ? 'opencode-local' : env.COD3X_PROVIDER);
         }
         if (env.COD3X_MODEL)
             this.config.ai.model = env.COD3X_MODEL;
@@ -290,13 +290,11 @@ export class ConfigLoader {
             this.config.ai.customBaseURL = env.COD3X_CUSTOM_BASE_URL;
         if (env.COD3X_CUSTOM_API_KEY)
             this.config.ai.customApiKey = env.COD3X_CUSTOM_API_KEY;
-        // A configured custom endpoint implies the user wants the custom
-        // provider (unless they explicitly chose another via COD3X_PROVIDER
-        // or a config file). The default provider is already 'custom', so
-        // this mainly migrates legacy configs that still say opencode-proxy.
-        if ((env.COD3X_CUSTOM_BASE_URL || env.COD3X_CUSTOM_API_KEY) && !env.COD3X_PROVIDER
-            && this.config.ai.provider === 'opencode-proxy') {
-            this.config.ai.provider = 'custom';
+        // Legacy opencode-proxy configs migrate to the free local lane.
+        // A configured custom endpoint alone does not override an explicit
+        // provider choice; it is available through the fallback chain.
+        if (this.config.ai.provider === 'opencode-proxy') {
+            this.config.ai.provider = 'opencode-local';
         }
         // Permissions
         if (env.COD3X_ASK_BEFORE_BASH !== undefined)
@@ -326,18 +324,16 @@ export class ConfigLoader {
         if (env.COD3X_TELEMETRY !== undefined)
             this.config.features.telemetry = env.COD3X_TELEMETRY === 'true';
     }
-    /** Map removed opencode-proxy settings from old config files onto custom. */
+    /** Map removed opencode-proxy settings from old config files onto the free local lane. */
     normalizeLegacyConfig() {
         const ai = this.config.ai;
         if (ai.provider === 'opencode-proxy') {
-            ai.provider = 'custom';
-            // The old proxy's placeholder model means nothing to a custom
-            // endpoint; empty = auto-pick the first model from /models.
-            if (ai.model === 'claude-sonnet-4')
-                ai.model = '';
+            ai.provider = 'opencode-local';
+            if (ai.model === 'claude-sonnet-4' || !ai.model)
+                ai.model = 'opencode/muse-ember-1.1-free';
         }
         if (ai.fallbackProvider === 'opencode-proxy')
-            ai.fallbackProvider = 'custom';
+            ai.fallbackProvider = 'opencode-local';
         delete ai.opencodeProxyURL;
     }
     /**
@@ -404,7 +400,8 @@ export class ConfigLoader {
                     autoDetect: true,
                 },
                 ai: {
-                    provider: 'custom',
+                    provider: 'opencode-local',
+                    model: 'opencode/muse-ember-1.1-free',
                 },
                 created: new Date().toISOString(),
                 by: 'CodexHaven Cod3x Code v4.0',
@@ -423,7 +420,8 @@ export class ConfigLoader {
             console.log('\nNext steps:');
             console.log('  1. Run cod3x to start the interactive session');
             console.log('  2. Edit data/config/.cod3xrc to customize behavior');
-            console.log('  3. Point the custom provider at any OpenAI-compatible endpoint:');
+            console.log('  3. The default free local lane needs no key. To use a custom endpoint instead:');
+            console.log('     export COD3X_PROVIDER=custom');
             console.log('     export COD3X_CUSTOM_BASE_URL=https://integrate.api.nvidia.com/v1');
             console.log('     export COD3X_CUSTOM_API_KEY=<your key>   # then pick a model with /models');
             return;
@@ -447,7 +445,8 @@ export class ConfigLoader {
                 autoDetect: true,
             },
             ai: {
-                provider: 'custom',
+                provider: 'opencode-local',
+                model: 'opencode/muse-ember-1.1-free',
             },
             created: new Date().toISOString(),
             by: 'CodexHaven Cod3x Code v4.0',
@@ -479,7 +478,8 @@ export class ConfigLoader {
         console.log('Next steps:');
         console.log('  1. Run `cod3x` to start the interactive session');
         console.log('  2. Edit .cod3xrc to customize behavior');
-        console.log('  3. Point the custom provider at any OpenAI-compatible endpoint:');
+        console.log('  3. The default free local lane needs no key. To use a custom endpoint instead:');
+        console.log('     export COD3X_PROVIDER=custom');
         console.log('     export COD3X_CUSTOM_BASE_URL=https://integrate.api.nvidia.com/v1');
         console.log('     export COD3X_CUSTOM_API_KEY=<your key>   # then pick a model with /models');
     }

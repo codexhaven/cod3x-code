@@ -113,20 +113,20 @@ export const defaultConfig = {
         respectGitignore: true,
     },
     ai: {
-        // Default backend is the custom OpenAI-compatible endpoint
-        // (COD3X_CUSTOM_BASE_URL / COD3X_CUSTOM_API_KEY, or a local Ollama
-        // at http://localhost:11434/v1). Model is picked from the endpoint's
-        // /models list when empty (see LLMProviderFactory).
-        provider: 'custom',
-        model: '',
+        // Zero-config default is the free local OpenCode lane: no API key or
+        // manual OpenCode install is required (Cod3x provisions/runs the
+        // binary itself via --standalone). Explicit provider choices and
+        // persisted TUI selections still win; custom remains the fallback.
+        provider: 'opencode-local',
+        model: 'opencode/muse-ember-1.1-free',
         temperature: 0.7,
         maxTokens: 8192,
         topP: 1.0,
         frequencyPenalty: 0,
         presencePenalty: 0,
         systemPrompt: '', // Set dynamically by LLMProviderFactory
-        fallbackProvider: 'openrouter',
-        fallbackModel: 'deepseek-v4-flash-free',
+        fallbackProvider: 'custom',
+        fallbackModel: '',
     },
     browser: {
         enabled: true,

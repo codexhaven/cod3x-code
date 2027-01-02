@@ -43,14 +43,16 @@ export class LLMProviderFactory {
   constructor(config: Config, logger: Logger) {
     this.config = config;
     this.logger = logger;
-    // Legacy configs (and -p opencode-proxy) migrate onto custom,
-    // which is now the only default OpenAI-compatible backend.
+    // Legacy configs (and -p opencode-proxy) migrate onto the free
+    // local lane, matching the zero-config default.
     if ((this.config.ai.provider as string) === 'opencode-proxy') {
-      this.config.ai.provider = 'custom';
-      if (this.config.ai.model === 'claude-sonnet-4') this.config.ai.model = '';
+      this.config.ai.provider = 'opencode-local';
+      if (this.config.ai.model === 'claude-sonnet-4' || !this.config.ai.model) {
+        this.config.ai.model = 'opencode/muse-ember-1.1-free';
+      }
     }
     if ((this.config.ai.fallbackProvider as string) === 'opencode-proxy') {
-      this.config.ai.fallbackProvider = 'custom';
+      this.config.ai.fallbackProvider = 'opencode-local';
     }
     this.initializeProviders();
   }
@@ -114,10 +116,12 @@ export class LLMProviderFactory {
       new OpencodeLocalProvider(undefined, this.logger)
     );
 
-    // Build fallback chain: primary -> fallback -> custom -> opencode-local
+    // Build fallback chain: primary -> configured fallback -> custom ->
+    // opencode-local. The free local lane is always the last resort so a
+    // dead/unauthenticated primary endpoint cannot strand the session.
     this.fallbackChain = [
       this.config.ai.provider,
-      this.config.ai.fallbackProvider || 'openrouter',
+      this.config.ai.fallbackProvider || 'custom',
       'custom',
       'opencode-local',
     ].filter((v, i, a) => a.indexOf(v) === i) as LLMProviderType[];
@@ -127,7 +131,7 @@ export class LLMProviderFactory {
    * Get the primary provider
    */
   getPrimary(): LLMProvider {
-    return this.providers.get(this.config.ai.provider) || this.providers.get('custom')!;
+    return this.providers.get(this.config.ai.provider) || this.providers.get('opencode-local') || this.providers.get('custom')!;
   }
 
   /**
@@ -245,7 +249,7 @@ export class LLMProviderFactory {
       }
     }
 
-    throw new Error(`All LLM providers failed:\n${errors.join('\n')}\n\nPlease check:\n1. Custom endpoint: COD3X_CUSTOM_BASE_URL + COD3X_CUSTOM_API_KEY are set and reachable (e.g. https://integrate.api.nvidia.com/v1), then pick a model with /models\n2. Or set API keys in .env file (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY)`);
+    throw new Error(`All LLM providers failed:\n${errors.join('\n')}\n\nThe free local lane is always tried last. Please check:\n1. /provider opencode-local and /models for a free model (no key needed; binary auto-provisions)\n2. Custom endpoint: COD3X_PROVIDER=custom with COD3X_CUSTOM_BASE_URL + COD3X_CUSTOM_API_KEY reachable, then pick a model with /models\n3. Or set API keys in .env file (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY)`);
   }
 
   /**
@@ -280,10 +284,11 @@ export class LLMProviderFactory {
 
   /** Switch the primary provider (rebuilds the fallback order). */
   setPrimary(type: LLMProviderType): void {
-    if ((type as string) === 'opencode-proxy') type = 'custom';
+    if ((type as string) === 'opencode-proxy') type = 'opencode-local';
     if (!this.providers.has(type)) throw new Error(`Unknown provider: ${type}`);
     this.config.ai.provider = type;
     this.fallbackChain = [type, ...this.fallbackChain.filter((t) => t !== type)];
+    if (!this.fallbackChain.includes('opencode-local')) this.fallbackChain.push('opencode-local');
     // Provider supersedes model: a model persisted from the previous
     // provider (e.g. an NVIDIA id after switching to OpenAI) must not
     // carry over. Adopt the new provider's first known model; if its

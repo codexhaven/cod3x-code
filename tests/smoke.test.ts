@@ -69,8 +69,9 @@ describe('defaultConfig', () => {
     expect(defaultConfig.permissions.autoDenyPatterns.length).toBeGreaterThan(5);
   });
 
-  it('defaults to the custom provider with fallback', () => {
-    expect(defaultConfig.ai.provider).toBe('custom');
+  it('defaults to the free opencode-local provider with fallback', () => {
+    expect(defaultConfig.ai.provider).toBe('opencode-local');
+    expect(defaultConfig.ai.model).toBe('opencode/muse-ember-1.1-free');
     expect(defaultConfig.ai.fallbackProvider).toBeTruthy();
   });
 
