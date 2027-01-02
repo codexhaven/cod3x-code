@@ -35,8 +35,8 @@ export const definition: ToolDefinition = {
       if (since) args.push(`--since=${since}`);
       // A directory path is the REPO to log (run there) — passing it as a
       // pathspec from a non-repo cwd dies with "not a git repository".
-      if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
-        cwd = filePath;
+      if (filePath && existsSync(resolvedPath) && statSync(resolvedPath).isDirectory()) {
+        cwd = resolvedPath;
       } else if (filePath) {
         args.push('--', filePath);
       }

@@ -1,4 +1,5 @@
 import { glob } from 'glob';
+import { requireAllowedPath } from './path-guard.js';
 export const definition = {
     name: 'glob_search',
     description: 'Search files using glob patterns with ignore support',
@@ -11,8 +12,9 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
+            const base = requireAllowedPath(context, '.');
             const files = await glob(params.pattern, {
-                cwd: context.cwd,
+                cwd: base,
                 ignore: params.ignore,
                 nodir: true,
                 absolute: false,

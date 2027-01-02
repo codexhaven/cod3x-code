@@ -1,5 +1,5 @@
 import fs from 'fs/promises';
-import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'extract_imports',
     description: 'Extract and analyze import/dependency statements from code',
@@ -10,7 +10,7 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
-            const content = await fs.readFile(path.resolve(context.cwd, params.path), 'utf-8');
+            const content = await fs.readFile(requireAllowedPath(context, String(params.path)), 'utf-8');
             const imports = [];
             const patterns = [
                 /import\s+(?:{[^}]+}|\*\s+as\s+\w+|\w+)\s+from\s+['"]([^'"]+)['"]/g,

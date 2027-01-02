@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { glob } from 'glob';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'find_dead_code',
     description: 'Find unused exports, functions, and variables',
@@ -12,11 +13,12 @@ export const definition = {
     handler: async (params, context) => {
         try {
             const searchPath = params.path || '.';
-            const files = await glob('**/*.{js,ts,jsx,tsx}', { cwd: path.resolve(context.cwd, searchPath), ignore: 'node_modules/**' });
+            const base = requireAllowedPath(context, String(searchPath));
+            const files = await glob('**/*.{js,ts,jsx,tsx}', { cwd: base, ignore: 'node_modules/**' });
             const exports = new Map();
             const imports = new Set();
             for (const file of files.slice(0, 50)) {
-                const content = await fs.readFile(path.resolve(context.cwd, searchPath, file), 'utf-8');
+                const content = await fs.readFile(path.resolve(base, file), 'utf-8');
                 // Find exports
                 const exportMatches = content.match(/export\s+(?:default\s+)?(?:function|class|const|let|var|interface|type)?\s*(\w+)/g);
                 if (exportMatches) {

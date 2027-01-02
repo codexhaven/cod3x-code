@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { requireAllowedPath } from './path-guard.js';
 export const definition = {
     name: 'grep_search',
     description: 'Search file contents with regex, context lines, and case sensitivity options',
@@ -27,7 +28,7 @@ export const definition = {
                 args.push(caseFlag);
             const ctxNum = Math.max(0, Math.floor(Number(ctx) || 0));
             const maxNum = Math.max(1, Math.floor(Number(max) || 50));
-            args.push('-C', String(ctxNum), '--include=*.*', '-m', String(maxNum), '-e', String(pattern), '--', String(searchPath));
+            args.push('-C', String(ctxNum), '--include=*.*', '-m', String(maxNum), '-e', String(pattern), '--', requireAllowedPath(context, String(searchPath)));
             let output = '';
             try {
                 output = execFileSync('grep', args, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();

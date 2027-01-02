@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { requireAllowedPath } from './path-guard.js';
 export const definition = {
     name: 'list_directory',
     description: 'List directory contents with icons, sizes, and sorting',
@@ -15,7 +16,7 @@ export const definition = {
         const showHidden = params.showHidden === true;
         const longFormat = params.longFormat === true;
         try {
-            const absolutePath = path.resolve(context.cwd, dirPath);
+            const absolutePath = requireAllowedPath(context, dirPath);
             const entries = await fs.readdir(absolutePath, { withFileTypes: true });
             let items = entries.filter(e => showHidden || !e.name.startsWith('.'));
             items.sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));

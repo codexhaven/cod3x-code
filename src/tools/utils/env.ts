@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'env_manager',
@@ -14,7 +15,8 @@ export const definition: ToolDefinition = {
     { name: 'value', type: 'string', description: 'Variable value', required: false },
   ],
   handler: async (params, context): Promise<any> => {
-    const file = path.resolve(context.cwd, (params.file as string) || '.env');
+    let file: string;
+    try { file = requireAllowedPath(context, String((params.file as string) || '.env')); } catch (e: any) { return { success: false, output: '', error: e.message }; }
     const action = params.action as string;
     
     try {

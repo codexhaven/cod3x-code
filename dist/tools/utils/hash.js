@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
-import path from 'path';
 import crypto from 'crypto';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'calculate_hash',
     description: 'Calculate MD5, SHA1, SHA256, or SHA512 hash of files or strings',
@@ -16,7 +16,7 @@ export const definition = {
         try {
             let data;
             if (params.path) {
-                data = await fs.readFile(path.resolve(context.cwd, params.path));
+                data = await fs.readFile(requireAllowedPath(context, String(params.path)));
             }
             else if (params.text) {
                 data = params.text;

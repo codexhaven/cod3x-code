@@ -5,6 +5,7 @@
  */
 import { spawn } from 'child_process';
 import fs from 'fs';
+import { requireAllowedCwd } from '../filesystem/path-guard.js';
 /** First existing shell from the usual locations (Termux/Android differs). */
 function resolveShell() {
     const prefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
@@ -33,7 +34,13 @@ export const definition = {
         // Missing cwd (e.g. the dir the model is about to create/clone into)
         // surfaces as a cryptic `spawn <shell> ENOENT`; fall back to the
         // workspace cwd instead of failing the call.
-        let cwd = params.cwd || context.cwd;
+        let cwd;
+        try {
+            cwd = requireAllowedCwd(context, params.cwd);
+        }
+        catch (e) {
+            return { success: false, output: '', error: e.message };
+        }
         if (!fs.existsSync(cwd))
             cwd = context.cwd;
         let timeout = params.timeout ?? 120000;
@@ -41,31 +48,40 @@ export const definition = {
             timeout *= 1000;
         timeout = Math.max(timeout, 5000);
         const env = params.env;
+        const trimmed = String(command || '').trim();
+        if (!trimmed)
+            return { success: false, output: '', error: 'spawn requires a command' };
+        const argv = args.map(String);
+        const inspectText = [trimmed, ...argv].join(' ');
         for (const blocked of context.config.permissions.blockedCommands) {
-            if (command.includes(blocked)) {
+            if (blocked && inspectText.toLowerCase().includes(String(blocked).toLowerCase())) {
                 return { success: false, output: '', error: `Blocked: ${blocked}` };
             }
         }
-        // Models often put the full command line in `command` AND repeat the
-        // tail in `args`. With shell:true Node just concatenates them
-        // (duplicating args). Normalise: a multi-word command runs as one
-        // shell line (args appended only if not already present); a bare
-        // command with args runs directly (no shell) so errors name it.
-        const trimmed = command.trim();
-        const isMultiWord = /\s/.test(trimmed);
+        for (const pattern of context.config.permissions.autoDenyPatterns || []) {
+            try {
+                if (new RegExp(pattern, 'i').test(inspectText))
+                    return { success: false, output: '', error: `Auto-denied by pattern: ${pattern}` };
+            }
+            catch { /* invalid regex, skip */ }
+        }
+        // Never concatenate args into a shell string: that is exactly how an
+        // arg like `x; rm -rf /` escapes into command execution and slips
+        // past a command-only blocklist. A bare executable + args always runs
+        // argv-style (shell:false). Only a single compound command with NO
+        // args (pipes/redirects/and-or) uses the shell, and only after the
+        // blocklist checks above have seen the whole line.
+        const isBareExecutable = !/[\s"';&|<>$`\\]/.test(trimmed);
         let spawnCmd;
         let spawnArgs;
         let shell;
-        if (isMultiWord) {
-            const extra = args.filter((a) => !trimmed.includes(a));
-            spawnCmd = extra.length ? `${trimmed} ${extra.join(' ')}` : trimmed;
-            spawnArgs = [];
-            shell = resolveShell();
-        }
-        else if (args.length) {
+        if (isBareExecutable) {
             spawnCmd = trimmed;
-            spawnArgs = args;
+            spawnArgs = argv;
             shell = false;
+        }
+        else if (argv.length) {
+            return { success: false, output: '', error: 'spawn: pass either a bare executable with args[], or one compound shell command with no args[] — args are never appended to a shell line.' };
         }
         else {
             spawnCmd = trimmed;

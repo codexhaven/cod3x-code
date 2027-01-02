@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from './path-guard';
 
 export const definition: ToolDefinition = {
   name: 'grep_search',
@@ -29,7 +30,7 @@ export const definition: ToolDefinition = {
       if (caseFlag) args.push(caseFlag);
       const ctxNum = Math.max(0, Math.floor(Number(ctx) || 0));
       const maxNum = Math.max(1, Math.floor(Number(max) || 50));
-      args.push('-C', String(ctxNum), '--include=*.*', '-m', String(maxNum), '-e', String(pattern), '--', String(searchPath));
+      args.push('-C', String(ctxNum), '--include=*.*', '-m', String(maxNum), '-e', String(pattern), '--', requireAllowedPath(context, String(searchPath)));
       let output = '';
       try {
         output = execFileSync('grep', args, { cwd: context.cwd, encoding: 'utf-8', maxBuffer: 1024 * 1024 }).trim();

@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'analyze_code',
@@ -16,7 +17,7 @@ export const definition: ToolDefinition = {
     const type = (params.type as string) || 'full';
 
     try {
-      const absolutePath = path.resolve(context.cwd, filePath);
+      const absolutePath = requireAllowedPath(context, filePath);
       const stats = await fs.stat(absolutePath);
       
       if (stats.isDirectory()) {

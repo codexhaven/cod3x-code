@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability.js';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'run_tests',
     description: 'Run tests for any framework with pattern filtering',
@@ -15,6 +16,11 @@ export const definition = {
             const framework = params.framework;
             const testPath = params.path;
             const cov = params.coverage === true;
+            // A path-like test target must stay inside allowed roots. Bare
+            // jest/vitest patterns (no slash) are runner patterns, not paths.
+            if (testPath && (testPath.includes('/') || testPath.includes('\\'))) {
+                requireAllowedPath(context, testPath);
+            }
             let bin = 'npx';
             let args = [];
             if (framework === 'pytest' || (!framework && testPath?.endsWith('.py'))) {

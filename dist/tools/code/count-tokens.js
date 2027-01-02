@@ -1,3 +1,4 @@
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'count_tokens',
     description: 'Count tokens for LLM context estimation',
@@ -9,13 +10,17 @@ export const definition = {
     ],
     handler: async (params, context) => {
         let text = '';
-        if (params.path) {
-            const fs = await import('fs/promises');
-            const path = await import('path');
-            text = await fs.readFile(path.resolve(context.cwd, params.path), 'utf-8');
+        try {
+            if (params.path) {
+                const fs = await import('fs/promises');
+                text = await fs.readFile(requireAllowedPath(context, String(params.path)), 'utf-8');
+            }
+            else {
+                text = params.text || '';
+            }
         }
-        else {
-            text = params.text || '';
+        catch (error) {
+            return { success: false, output: '', error: error.message };
         }
         const charCount = text.length;
         const wordCount = text.split(/\s+/).filter(Boolean).length;

@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { glob } from 'glob';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'find_dead_code',
@@ -14,13 +15,14 @@ export const definition: ToolDefinition = {
   handler: async (params, context): Promise<any> => {
     try {
       const searchPath = (params.path as string) || '.';
-      const files = await glob('**/*.{js,ts,jsx,tsx}', { cwd: path.resolve(context.cwd, searchPath), ignore: 'node_modules/**' });
+      const base = requireAllowedPath(context, String(searchPath));
+      const files = await glob('**/*.{js,ts,jsx,tsx}', { cwd: base, ignore: 'node_modules/**' });
       
       const exports: Map<string, Set<string>> = new Map();
       const imports: Set<string> = new Set();
       
       for (const file of files.slice(0, 50)) {
-        const content = await fs.readFile(path.resolve(context.cwd, searchPath, file), 'utf-8');
+        const content = await fs.readFile(path.resolve(base, file), 'utf-8');
         
         // Find exports
         const exportMatches = content.match(/export\s+(?:default\s+)?(?:function|class|const|let|var|interface|type)?\s*(\w+)/g);

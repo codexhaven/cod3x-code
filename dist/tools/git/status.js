@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'git_status',
     description: 'Show git status: branch, staged, modified, untracked files',
@@ -9,10 +10,11 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
-            const cwd = params.path || context.cwd;
+            const cwd = params.path ? requireAllowedPath(context, String(params.path)) : context.cwd;
             const branch = execFileSync('git', ['branch', '--show-current'], { cwd, encoding: 'utf-8' }).trim();
             const status = execFileSync('git', ['status', '--short'], { cwd, encoding: 'utf-8' }).trim();
             const staged = [];
+            const renamed = [];
             const modified = [];
             const untracked = [];
             const unmerged = [];
@@ -28,8 +30,12 @@ export const definition = {
                     unmerged.push(file);
                     continue;
                 }
-                // X = index (staged), Y = worktree. R/C show as "old -> new" — keep
-                // the full entry so counts stay honest.
+                if (st.includes('R') || st.includes('C')) {
+                    renamed.push(file);
+                    continue;
+                }
+                // X = index (staged), Y = worktree; renames/copies are reported
+                // separately instead of being folded into staged.
                 if (st[0] !== ' ' && st[0] !== '?')
                     staged.push(file);
                 if (st[1] === 'M')
@@ -37,8 +43,8 @@ export const definition = {
             }
             return {
                 success: true,
-                output: `Branch: ${branch}\nStaged: ${staged.length}\nModified: ${modified.length}\nUntracked: ${untracked.length}${unmerged.length ? `\nUnmerged: ${unmerged.length}` : ''}${status ? '\n\n' + status : ''}`,
-                data: { branch, staged, modified, untracked, unmerged },
+                output: `Branch: ${branch}\nStaged: ${staged.length}\nModified: ${modified.length}\nUntracked: ${untracked.length}${renamed.length ? `\nRenamed/copied: ${renamed.length}` : ''}${unmerged.length ? `\nUnmerged: ${unmerged.length}` : ''}${status ? '\n\n' + status : ''}`,
+                data: { branch, staged, modified, untracked, renamed, unmerged },
             };
         }
         catch (error) {

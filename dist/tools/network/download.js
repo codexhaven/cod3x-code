@@ -3,6 +3,7 @@ import path from 'path';
 import http from 'http';
 import https from 'https';
 import { URL } from 'url';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'download_file',
     description: 'Download files with progress tracking and resume support',
@@ -15,7 +16,13 @@ export const definition = {
     ],
     handler: async (params, context) => {
         const url = params.url;
-        const output = path.resolve(context.cwd, params.output);
+        let output;
+        try {
+            output = requireAllowedPath(context, String(params.output));
+        }
+        catch (e) {
+            return { success: false, output: '', error: e.message };
+        }
         const timeout = params.timeout || 120000;
         try {
             await fs.mkdir(path.dirname(output), { recursive: true });

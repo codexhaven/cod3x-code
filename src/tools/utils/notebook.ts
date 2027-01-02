@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'notebook',
@@ -15,7 +16,7 @@ export const definition: ToolDefinition = {
   ],
   handler: async (params, context): Promise<any> => {
     try {
-      const notebookPath = path.resolve(context.cwd, params.path as string);
+      const notebookPath = requireAllowedPath(context, String(params.path));
       const content = await fs.readFile(notebookPath, 'utf-8');
       const notebook = JSON.parse(content);
       

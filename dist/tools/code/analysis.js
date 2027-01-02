@@ -1,5 +1,5 @@
 import fs from 'fs/promises';
-import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'analyze_code',
     description: 'Analyze code complexity, dependencies, and quality metrics',
@@ -13,7 +13,7 @@ export const definition = {
         const filePath = params.path;
         const type = params.type || 'full';
         try {
-            const absolutePath = path.resolve(context.cwd, filePath);
+            const absolutePath = requireAllowedPath(context, filePath);
             const stats = await fs.stat(absolutePath);
             if (stats.isDirectory()) {
                 return { success: true, output: `Directory analysis: ${filePath} contains multiple files. Use analyze on individual files for detailed metrics.` };

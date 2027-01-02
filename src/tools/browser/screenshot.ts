@@ -1,4 +1,6 @@
 import { ToolDefinition } from '@codex-types/index';
+import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'screenshot_page',
@@ -15,6 +17,8 @@ export const definition: ToolDefinition = {
     const url = params.url as string;
     const output = params.output as string;
     const fullPage = params.fullPage !== false;
+    let resolvedOutput: string;
+    try { resolvedOutput = requireAllowedPath(context, output); } catch (e: any) { return { success: false, output: '', error: e.message }; }
 
     if (!context.platform.supportsPuppeteer) {
       return { success: false, output: '', error: 'Screenshots not supported on this platform (Termux/Android). Use browse_page instead.' };
@@ -31,7 +35,7 @@ export const definition: ToolDefinition = {
       await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
       
       await page.screenshot({
-        path: output,
+        path: resolvedOutput,
         fullPage,
       });
       

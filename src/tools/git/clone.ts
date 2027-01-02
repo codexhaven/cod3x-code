@@ -2,6 +2,7 @@ import { ToolDefinition } from '@codex-types/index';
 import { execFileSync } from 'child_process';
 import { existsSync, statSync } from 'fs';
 import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 /**
  * git_clone — fetch a remote repository properly.
@@ -33,7 +34,7 @@ export const definition: ToolDefinition = {
       const depth = Math.max(1, Math.floor(Number(params.depth) || 1));
       const branch = params.branch ? String(params.branch) : undefined;
       let dest = params.path ? String(params.path) : path.join(context.cwd, repoName);
-      if (!path.isAbsolute(dest)) dest = path.resolve(context.cwd, dest);
+      dest = requireAllowedPath(context, dest);
 
       const run = (args: string[], cwd: string) =>
         execFileSync('git', args, { cwd, encoding: 'utf-8', timeout: 240000, stdio: ['ignore', 'pipe', 'pipe'] });

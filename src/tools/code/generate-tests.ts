@@ -1,4 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'generate_tests',
@@ -16,7 +17,7 @@ export const definition: ToolDefinition = {
     try {
       const fs = await import('fs/promises');
       const path = await import('path');
-      const content = await fs.readFile(path.resolve(context.cwd, filePath), 'utf-8');
+      const content = await fs.readFile(requireAllowedPath(context, filePath), 'utf-8');
       
       const prompt = `Generate comprehensive unit tests for this code:\n\n${content}\n\nUse ${params.framework || 'the appropriate testing framework'}. Include:
 1. Happy path tests

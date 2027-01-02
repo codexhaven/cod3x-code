@@ -1,5 +1,5 @@
 import fs from 'fs/promises';
-import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'generate_docs',
     description: 'Generate JSDoc, README, or API documentation from code',
@@ -14,7 +14,8 @@ export const definition = {
         const filePath = params.path;
         const type = params.type || 'README';
         try {
-            const content = await fs.readFile(path.resolve(context.cwd, filePath), 'utf-8');
+            const resolvedInput = requireAllowedPath(context, filePath);
+            const content = await fs.readFile(resolvedInput, 'utf-8');
             const prompt = `Generate ${type} documentation for this code:\n\n${content}\n\nInclude:
 1. Overview
 2. Usage examples
@@ -25,7 +26,7 @@ export const definition = {
                 { role: 'user', content: prompt },
             ]);
             if (params.output) {
-                await fs.writeFile(path.resolve(context.cwd, params.output), response, 'utf-8');
+                await fs.writeFile(requireAllowedPath(context, String(params.output)), response, 'utf-8');
             }
             return { success: true, output: response };
         }

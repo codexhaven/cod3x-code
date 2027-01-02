@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { requireAllowedPath } from './path-guard.js';
 export const definition = {
     name: 'find_files',
     description: 'Find files by name, size, date, or content patterns',
@@ -13,9 +14,16 @@ export const definition = {
     ],
     handler: async (params, context) => {
         const searchPath = params.path || '.';
+        let resolvedSearchPath;
+        try {
+            resolvedSearchPath = requireAllowedPath(context, String(searchPath));
+        }
+        catch (e) {
+            return { success: false, output: '', error: e.message };
+        }
         // execFileSync argv — no shell interpolation of user params.
         const fsType = params.type === 'd' ? 'd' : 'f';
-        const args = [String(searchPath), '-type', fsType];
+        const args = [resolvedSearchPath, '-type', fsType];
         if (params.name)
             args.push('-name', String(params.name));
         if (params.size) {

@@ -1,5 +1,5 @@
 import fs from 'fs/promises';
-import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'notebook',
     description: 'Read and edit Jupyter notebook cells',
@@ -13,7 +13,7 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
-            const notebookPath = path.resolve(context.cwd, params.path);
+            const notebookPath = requireAllowedPath(context, String(params.path));
             const content = await fs.readFile(notebookPath, 'utf-8');
             const notebook = JSON.parse(content);
             if (notebook.cells) {

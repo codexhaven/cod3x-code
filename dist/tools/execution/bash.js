@@ -12,6 +12,7 @@ import { exec, spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { promisify } from 'util';
 import fs from 'fs';
+import { requireAllowedCwd } from '../filesystem/path-guard.js';
 const execAsync = promisify(exec);
 export const definition = {
     name: 'bash',
@@ -27,7 +28,13 @@ export const definition = {
     ],
     handler: async (params, context) => {
         let command = params.command;
-        let cwd = params.cwd ? params.cwd : context.cwd;
+        let cwd;
+        try {
+            cwd = requireAllowedCwd(context, params.cwd);
+        }
+        catch (e) {
+            return { success: false, output: '', error: e.message };
+        }
         // A missing cwd makes exec fail with an opaque ENOENT; fall back to
         // the workspace instead of failing the call.
         if (!fs.existsSync(cwd))

@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'coverage_report',
@@ -15,6 +16,7 @@ export const definition: ToolDefinition = {
     try {
       const format = params.format || 'text';
       const args = ['jest', '--coverage'];
+      if (params.path) args.push(requireAllowedPath(context, String(params.path)));
       if (format === 'json') args.push('--coverageReporters=json');
       else if (format === 'html') args.push('--coverageReporters=html');
       else if (format === 'lcov') args.push('--coverageReporters=lcov');

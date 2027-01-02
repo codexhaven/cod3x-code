@@ -33,4 +33,30 @@ export function isAllowedPath(context, absolutePath) {
     return allowedRoots(context).some((root) => isWithin(absolutePath, root));
 }
 export const outsideAllowedMessage = (p) => `Security: Path ${p} is outside allowed directories (workspace, home, temp, or an explicitly allowed path)`;
+/**
+ * Resolve a caller-supplied path against the workspace and reject it
+ * when the result escapes the allowed roots. This is the single entry
+ * point tools should use instead of open-coding resolve+check pairs.
+ */
+export function requireAllowedPath(context, value, baseDir = context.cwd) {
+    const resolved = path.resolve(baseDir, value);
+    if (!isAllowedPath(context, resolved)) {
+        throw new Error(outsideAllowedMessage(value));
+    }
+    return resolved;
+}
+/**
+ * Validate a caller-supplied directory used as a process cwd. An
+ * outside-root directory is a security error, not a silent cwd rewrite;
+ * callers retain their own existence fallback for missing directories.
+ */
+export function requireAllowedCwd(context, value) {
+    const requested = value ? path.resolve(context.cwd, value) : context.cwd;
+    if (!value)
+        return requested;
+    if (!isAllowedPath(context, requested)) {
+        throw new Error(outsideAllowedMessage(value));
+    }
+    return requested;
+}
 //# sourceMappingURL=path-guard.js.map

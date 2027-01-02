@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'calculate_hash',
@@ -20,7 +21,7 @@ export const definition: ToolDefinition = {
       let data: Buffer | string;
       
       if (params.path) {
-        data = await fs.readFile(path.resolve(context.cwd, params.path as string));
+        data = await fs.readFile(requireAllowedPath(context, String(params.path)));
       } else if (params.text) {
         data = params.text as string;
       } else {

@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'coverage_report',
     description: 'Generate and analyze test coverage reports',
@@ -13,6 +14,8 @@ export const definition = {
         try {
             const format = params.format || 'text';
             const args = ['jest', '--coverage'];
+            if (params.path)
+                args.push(requireAllowedPath(context, String(params.path)));
             if (format === 'json')
                 args.push('--coverageReporters=json');
             else if (format === 'html')

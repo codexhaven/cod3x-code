@@ -1,6 +1,7 @@
 import { glob } from 'glob';
 import path from 'path';
 import fs from 'fs/promises';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'file_search',
     description: 'Search files by metadata: name, size, modification date, extension',
@@ -15,13 +16,16 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
-            const pattern = params.name ? `**/${params.name}` : params.extension ? `**/*.${params.extension}` : '**/*';
-            const files = await glob(pattern, { cwd: context.cwd, ignore: 'node_modules/**', nodir: true });
+            const base = requireAllowedPath(context, '.');
+            const name = params.name ? String(params.name).replace(/^[./]+/, '') : undefined;
+            const extension = params.extension ? String(params.extension).replace(/^\./, '').replace(/[^A-Za-z0-9_-]/g, '') : undefined;
+            const pattern = name ? `**/${name}` : extension ? `**/*.${extension}` : '**/*';
+            const files = await glob(pattern, { cwd: base, ignore: 'node_modules/**', nodir: true });
             let results = files;
             if (params.minSize || params.maxSize || params.modifiedAfter) {
                 const filtered = [];
                 for (const f of files.slice(0, 200)) {
-                    const stats = await fs.stat(path.join(context.cwd, f)).catch(() => null);
+                    const stats = await fs.stat(path.join(base, f)).catch(() => null);
                     if (!stats)
                         continue;
                     if (params.minSize && stats.size < params.minSize)

@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability.js';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'db_query',
     description: 'Execute SQL queries against databases (sqlite, psql, mysql)',
@@ -17,7 +18,7 @@ export const definition = {
             let args = [];
             if (connection.endsWith('.db') || connection.endsWith('.sqlite')) {
                 bin = 'sqlite3';
-                args = [connection, query];
+                args = [requireAllowedPath(context, connection), query];
             }
             else if (connection.includes('postgresql')) {
                 bin = 'psql';

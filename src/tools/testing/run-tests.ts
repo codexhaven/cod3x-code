@@ -1,6 +1,7 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'run_tests',
@@ -17,6 +18,11 @@ export const definition: ToolDefinition = {
       const framework = params.framework as string | undefined;
       const testPath = params.path as string | undefined;
       const cov = params.coverage === true;
+      // A path-like test target must stay inside allowed roots. Bare
+      // jest/vitest patterns (no slash) are runner patterns, not paths.
+      if (testPath && (testPath.includes('/') || testPath.includes('\\'))) {
+        requireAllowedPath(context, testPath);
+      }
 
       let bin = 'npx';
       let args: string[] = [];

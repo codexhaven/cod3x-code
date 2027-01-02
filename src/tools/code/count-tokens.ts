@@ -1,4 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'count_tokens',
@@ -12,14 +13,15 @@ export const definition: ToolDefinition = {
   handler: async (params, context): Promise<any> => {
     let text = '';
     
+    try {
     if (params.path) {
       const fs = await import('fs/promises');
-      const path = await import('path');
-      text = await fs.readFile(path.resolve(context.cwd, params.path as string), 'utf-8');
+      text = await fs.readFile(requireAllowedPath(context, String(params.path)), 'utf-8');
     } else {
       text = params.text as string || '';
     }
     
+    } catch (error: any) { return { success: false, output: '', error: error.message }; }
     const charCount = text.length;
     const wordCount = text.split(/\s+/).filter(Boolean).length;
     const lineCount = text.split('\n').length;

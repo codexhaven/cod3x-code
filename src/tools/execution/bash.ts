@@ -14,6 +14,7 @@ import { tmpdir } from 'os';
 import { promisify } from 'util';
 import fs from 'fs';
 import { ToolDefinition, ToolResult, ToolContext } from '@codex-types/index';
+import { requireAllowedCwd } from '../filesystem/path-guard';
 
 const execAsync = promisify(exec);
 
@@ -31,7 +32,8 @@ export const definition: ToolDefinition = {
   ],
   handler: async (params, context): Promise<ToolResult> => {
     let command = params.command as string;
-    let cwd = params.cwd ? params.cwd as string : context.cwd;
+    let cwd: string;
+    try { cwd = requireAllowedCwd(context, params.cwd as string | undefined); } catch (e: any) { return { success: false, output: '', error: e.message }; }
     // A missing cwd makes exec fail with an opaque ENOENT; fall back to
     // the workspace instead of failing the call.
     if (!fs.existsSync(cwd)) cwd = context.cwd;

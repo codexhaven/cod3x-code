@@ -1,3 +1,4 @@
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'screenshot_page',
     description: 'Take a screenshot of a web page (requires puppeteer)',
@@ -13,6 +14,13 @@ export const definition = {
         const url = params.url;
         const output = params.output;
         const fullPage = params.fullPage !== false;
+        let resolvedOutput;
+        try {
+            resolvedOutput = requireAllowedPath(context, output);
+        }
+        catch (e) {
+            return { success: false, output: '', error: e.message };
+        }
         if (!context.platform.supportsPuppeteer) {
             return { success: false, output: '', error: 'Screenshots not supported on this platform (Termux/Android). Use browse_page instead.' };
         }
@@ -25,7 +33,7 @@ export const definition = {
             const page = await browser.newPage();
             await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
             await page.screenshot({
-                path: output,
+                path: resolvedOutput,
                 fullPage,
             });
             await browser.close();

@@ -1,6 +1,8 @@
 import { ToolDefinition } from '@codex-types/index';
 import { execFileSync } from 'child_process';
 import { ensureBinary } from '../availability';
+import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'db_query',
@@ -20,7 +22,7 @@ export const definition: ToolDefinition = {
       let args: string[] = [];
       if (connection.endsWith('.db') || connection.endsWith('.sqlite')) {
         bin = 'sqlite3';
-        args = [connection, query];
+        args = [requireAllowedPath(context, connection), query];
       } else if (connection.includes('postgresql')) {
         bin = 'psql';
         args = [connection, '-c', query];

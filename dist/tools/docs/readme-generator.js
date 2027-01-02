@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'readme_generator',
     description: 'Generate comprehensive README.md for the project',
@@ -10,7 +11,8 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
-            const files = await fs.readdir(path.resolve(context.cwd, params.path || '.'));
+            const base = requireAllowedPath(context, String(params.path || '.'));
+            const files = await fs.readdir(base);
             const hasPackageJson = files.includes('package.json');
             const hasPyproject = files.includes('pyproject.toml');
             const hasCargo = files.includes('Cargo.toml');
@@ -18,7 +20,7 @@ export const definition = {
             let projectInfo = 'Project';
             try {
                 if (hasPackageJson) {
-                    const pkg = JSON.parse(await fs.readFile(path.join(context.cwd, 'package.json'), 'utf-8'));
+                    const pkg = JSON.parse(await fs.readFile(path.join(base, 'package.json'), 'utf-8'));
                     projectInfo = `${pkg.name || 'Project'}\nDescription: ${pkg.description || 'N/A'}\nVersion: ${pkg.version || 'N/A'}`;
                 }
             }
@@ -28,7 +30,7 @@ export const definition = {
                 { role: 'system', content: 'Generate professional README files.' },
                 { role: 'user', content: prompt },
             ]);
-            await fs.writeFile(path.join(context.cwd, 'README.md'), response, 'utf-8');
+            await fs.writeFile(path.join(base, 'README.md'), response, 'utf-8');
             return { success: true, output: `README.md generated:\n${response.slice(0, 500)}...` };
         }
         catch (error) {

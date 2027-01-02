@@ -1,4 +1,5 @@
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'refactor_code',
@@ -17,7 +18,8 @@ export const definition: ToolDefinition = {
     try {
       const fs = await import('fs/promises');
       const path = await import('path');
-      const content = await fs.readFile(path.resolve(context.cwd, filePath), 'utf-8');
+      const resolved = requireAllowedPath(context, filePath);
+      const content = await fs.readFile(resolved, 'utf-8');
       
       const prompt = `Refactor this code according to: ${instructions}\n\n${content}\n\nReturn ONLY the refactored code, no explanations.`;
       
@@ -27,7 +29,7 @@ export const definition: ToolDefinition = {
       ]);
       
       if (!params.preview) {
-        await fs.writeFile(path.resolve(context.cwd, filePath) + '.refactored', response, 'utf-8');
+        await fs.writeFile(resolved + '.refactored', response, 'utf-8');
       }
       
       return { success: true, output: params.preview ? response : `Refactored code saved to ${filePath}.refactored\n\nPreview:\n${response.slice(0, 1000)}...` };

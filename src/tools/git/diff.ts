@@ -32,8 +32,8 @@ export const definition: ToolDefinition = {
       if (to) args.push(to);
       if (stat) args.push('--stat');
       // Directory path = repo to diff in (see git_log); file path = pathspec.
-      if (filePath && existsSync(filePath) && statSync(filePath).isDirectory()) {
-        cwd = filePath;
+      if (filePath && existsSync(resolvedPath) && statSync(resolvedPath).isDirectory()) {
+        cwd = resolvedPath;
       } else if (filePath) {
         args.push('--', filePath);
       }

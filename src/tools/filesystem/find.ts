@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from './path-guard';
 
 export const definition: ToolDefinition = {
   name: 'find_files',
@@ -15,9 +16,11 @@ export const definition: ToolDefinition = {
   ],
   handler: async (params, context): Promise<any> => {
     const searchPath = (params.path as string) || '.';
+    let resolvedSearchPath: string;
+    try { resolvedSearchPath = requireAllowedPath(context, String(searchPath)); } catch (e: any) { return { success: false, output: '', error: e.message }; }
     // execFileSync argv — no shell interpolation of user params.
     const fsType = params.type === 'd' ? 'd' : 'f';
-    const args: string[] = [String(searchPath), '-type', fsType];
+    const args: string[] = [resolvedSearchPath, '-type', fsType];
     if (params.name) args.push('-name', String(params.name));
     if (params.size) {
       const size = String(params.size);

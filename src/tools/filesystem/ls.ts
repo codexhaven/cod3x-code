@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from './path-guard';
 
 export const definition: ToolDefinition = {
   name: 'list_directory',
@@ -18,7 +19,7 @@ export const definition: ToolDefinition = {
     const longFormat = params.longFormat === true;
 
     try {
-      const absolutePath = path.resolve(context.cwd, dirPath);
+      const absolutePath = requireAllowedPath(context, dirPath);
       const entries = await fs.readdir(absolutePath, { withFileTypes: true });
       
       let items = entries.filter(e => showHidden || !e.name.startsWith('.'));

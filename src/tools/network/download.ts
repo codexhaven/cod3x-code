@@ -4,6 +4,7 @@ import http from 'http';
 import https from 'https';
 import { URL } from 'url';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'download_file',
@@ -17,7 +18,8 @@ export const definition: ToolDefinition = {
   ],
   handler: async (params, context): Promise<any> => {
     const url = params.url as string;
-    const output = path.resolve(context.cwd, params.output as string);
+    let output: string;
+    try { output = requireAllowedPath(context, String(params.output)); } catch (e: any) { return { success: false, output: '', error: e.message }; }
     const timeout = (params.timeout as number) || 120000;
     
     try {

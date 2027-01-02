@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import { ToolDefinition } from '@codex-types/index';
 import { binaryAvailable } from '@tools/availability';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 /**
  * Obscura fetch tool - drives the Obscura headless browser engine
@@ -44,11 +45,13 @@ export const definition: ToolDefinition = {
     const timeout = Number(params.timeout) > 0 ? Number(params.timeout) : 30000;
     const screenshot = params.screenshot ? String(params.screenshot) : undefined;
     const bin = params.bin ? String(params.bin) : 'obscura';
+    let resolvedScreenshot: string | undefined;
+    if (screenshot) { try { resolvedScreenshot = requireAllowedPath(context, screenshot); } catch (e: any) { return { success: false, output: '', error: e.message }; } }
 
     const args: string[] = ['fetch', url, '--dump', dump, '--wait-until', waitUntil, '--timeout', String(Math.max(1, Math.round(timeout / 1000)))];
     if (evalExpr) args.push('--eval', evalExpr);
     if (selector) args.push('--selector', selector);
-    if (screenshot) args.push('--screenshot', screenshot);
+    if (resolvedScreenshot) args.push('--screenshot', resolvedScreenshot);
 
     return new Promise((resolve) => {
       const proc = spawn(bin, args, { timeout: Math.max(1000, Math.round(timeout)) });

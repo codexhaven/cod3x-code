@@ -1,5 +1,5 @@
 import fs from 'fs/promises';
-import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'env_manager',
     description: 'Read, write, and manage .env files',
@@ -12,7 +12,13 @@ export const definition = {
         { name: 'value', type: 'string', description: 'Variable value', required: false },
     ],
     handler: async (params, context) => {
-        const file = path.resolve(context.cwd, params.file || '.env');
+        let file;
+        try {
+            file = requireAllowedPath(context, String(params.file || '.env'));
+        }
+        catch (e) {
+            return { success: false, output: '', error: e.message };
+        }
         const action = params.action;
         try {
             let content = '';

@@ -1,1 +1,1 @@
-{"version":3,"file":"download.d.ts","sourceRoot":"","sources":["../../../src/tools/network/download.ts"],"names":[],"mappings":"AAKA,OAAO,EAAE,cAAc,EAAE,MAAM,oBAAoB,CAAC;AAEpD,eAAO,MAAM,UAAU,EAAE,cAoDxB,CAAC"}
+{"version":3,"file":"download.d.ts","sourceRoot":"","sources":["../../../src/tools/network/download.ts"],"names":[],"mappings":"AAKA,OAAO,EAAE,cAAc,EAAE,MAAM,oBAAoB,CAAC;AAGpD,eAAO,MAAM,UAAU,EAAE,cAqDxB,CAAC"}

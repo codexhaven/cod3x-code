@@ -2,6 +2,7 @@ import { ToolDefinition } from '@codex-types/index';
 import { glob } from 'glob';
 import fs from 'fs/promises';
 import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'semantic_search',
@@ -18,13 +19,14 @@ export const definition: ToolDefinition = {
     
     try {
       // Simple keyword-based semantic search
-      const files = await glob('**/*.{js,ts,jsx,tsx,py,go,rs,java,md}', { cwd: path.resolve(context.cwd, params.path as string || '.'), ignore: 'node_modules/**' });
+      const base = requireAllowedPath(context, String(params.path || '.'));
+      const files = await glob('**/*.{js,ts,jsx,tsx,py,go,rs,java,md}', { cwd: base, ignore: 'node_modules/**' });
       
       const queryWords = query.toLowerCase().split(/\s+/);
       const scored = [];
       
       for (const file of files.slice(0, 30)) {
-        const content = await fs.readFile(path.resolve(context.cwd, params.path as string || '.', file), 'utf-8').catch(() => '');
+        const content = await fs.readFile(path.resolve(base, file), 'utf-8').catch(() => '');
         const lower = content.toLowerCase();
         let score = 0;
         

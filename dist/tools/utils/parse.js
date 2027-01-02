@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { requireAllowedPath } from '../filesystem/path-guard.js';
 export const definition = {
     name: 'parse_data',
     description: 'Parse and convert between JSON, YAML, TOML, CSV formats',
@@ -12,7 +13,7 @@ export const definition = {
     ],
     handler: async (params, context) => {
         try {
-            const content = await fs.readFile(path.resolve(context.cwd, params.path), 'utf-8');
+            const content = await fs.readFile(requireAllowedPath(context, String(params.path)), 'utf-8');
             const format = params.format || path.extname(params.path).slice(1);
             let data;
             switch (format) {

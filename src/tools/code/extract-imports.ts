@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'extract_imports',
@@ -12,7 +13,7 @@ export const definition: ToolDefinition = {
   ],
   handler: async (params, context): Promise<any> => {
     try {
-      const content = await fs.readFile(path.resolve(context.cwd, params.path as string), 'utf-8');
+      const content = await fs.readFile(requireAllowedPath(context, String(params.path)), 'utf-8');
       
       const imports: string[] = [];
       const patterns = [

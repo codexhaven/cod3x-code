@@ -1,5 +1,6 @@
 import { glob } from 'glob';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from './path-guard';
 
 export const definition: ToolDefinition = {
   name: 'glob_search',
@@ -13,8 +14,9 @@ export const definition: ToolDefinition = {
   ],
   handler: async (params, context): Promise<any> => {
     try {
+      const base = requireAllowedPath(context, '.');
       const files = await glob(params.pattern as string, {
-        cwd: context.cwd,
+        cwd: base,
         ignore: params.ignore as string | undefined,
         nodir: true,
         absolute: false,

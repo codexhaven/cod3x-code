@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execSync, execFileSync } = require('child_process');
 const os = require('os');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -221,14 +221,11 @@ cod3x-portable-v${VERSION}/
   try {
     if (process.platform === 'win32') {
       // Windows: use PowerShell
-      execSync(
-        `powershell -Command "Compress-Archive -Path '${RELEASE_DIR}/*' -DestinationPath '${RELEASE_ZIP}' -Force"`,
-        { cwd: ROOT }
-      );
+      execFileSync('powershell', ['-Command', 'Compress-Archive', '-Path', `${RELEASE_DIR}/*`, '-DestinationPath', RELEASE_ZIP, '-Force'], { cwd: ROOT });
     } else {
       // Linux/macOS: use zip command
       const dirName = path.basename(RELEASE_DIR);
-      execSync(`zip -r "${RELEASE_ZIP}" "${dirName}"`, { cwd: ROOT });
+      execFileSync('zip', ['-r', RELEASE_ZIP, dirName], { cwd: ROOT });
     }
     log(`ZIP created: ${path.basename(RELEASE_ZIP)}`);
   } catch (error) {

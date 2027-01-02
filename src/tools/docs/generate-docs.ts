@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { ToolDefinition } from '@codex-types/index';
+import { requireAllowedPath } from '../filesystem/path-guard';
 
 export const definition: ToolDefinition = {
   name: 'generate_docs',
@@ -17,7 +18,8 @@ export const definition: ToolDefinition = {
     const type = (params.type as string) || 'README';
     
     try {
-      const content = await fs.readFile(path.resolve(context.cwd, filePath), 'utf-8');
+      const resolvedInput = requireAllowedPath(context, filePath);
+      const content = await fs.readFile(resolvedInput, 'utf-8');
       
       const prompt = `Generate ${type} documentation for this code:\n\n${content}\n\nInclude:
 1. Overview
@@ -31,7 +33,7 @@ export const definition: ToolDefinition = {
       ]);
       
       if (params.output) {
-        await fs.writeFile(path.resolve(context.cwd, params.output as string), response, 'utf-8');
+        await fs.writeFile(requireAllowedPath(context, String(params.output)), response, 'utf-8');
       }
       
       return { success: true, output: response };
