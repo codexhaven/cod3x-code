@@ -20,6 +20,7 @@ import { useTools } from '../hooks/use-tools.js';
 import { useStreaming } from '../hooks/use-streaming.js';
 import { useTrail } from '../hooks/use-trail.js';
 import { installedSummary, toolRequirements } from '../tools/availability.js';
+import { cod3xInstallRoot } from '../tools/filesystem/path-guard.js';
 import { mkdirSync } from 'fs';
 import { resolve as resolvePath } from 'path';
 import { extractFirstToolCall, stripToolCallMarkup, promptNeedsMap, looksLikeMap } from '../utils/tool-call.js';
@@ -544,15 +545,16 @@ export const Cod3xApp = ({ config, logger, permissions, toolRegistry, fileIndex,
         `- This session (background config): model "${config.ai.model || '(provider default model)'}" via provider "${config.ai.provider}", running inside Cod3x Code. You are Cod3x — identify as Cod3x, never lead with these names. Only if the user explicitly asks which model/provider is configured, answer with these exact values (you DO know this session; never claim you lack introspection).`,
         `- Working directory: ${process.cwd()} (relative tool paths resolve here)`,
         `- Home directory: ${platform.homeDir}`,
+        `- Cod3x install directory: ${cod3xInstallRoot()} (this app's own source/runtime tree; audits of Cod3x itself target this exact path, regardless of the working directory)`,
         `- Platform: ${platform.type} (shell: ${platform.shell})`,
-        '- Pronouns: "you" means Cod3x Code (this app) unless clearly otherwise; "self-evaluation/audit of you" means evaluating this app\'s own codebase (find it under Home — usually ~/cod3x-code — if the working directory differs).',
+        '- Pronouns: "you" means Cod3x Code (this app) unless clearly otherwise; "self-evaluation/audit of you" means evaluating this app\'s own codebase at the Cod3x install directory above. Do not assume ~/cod3x-code exists.',
         ...(platform.type === 'termux'
             ? ['- Termux/Android: there is NO /home directory. Use the working/home paths above, or relative paths like ".". Shared storage (~/storage → /sdcard) exists only after termux-setup-storage: if ~/storage is missing, run it ONCE and wait for the user to tap Allow on the Android permission dialog, then re-check — never loop re-running it or claim it is set up before verifying (ls ~/storage).']
             : []),
         `- Temp directory: ${process.env.TMPDIR || '/tmp'} — scratch work (mkdir, unzip/extract targets, downloads) goes here. On Termux/Android /tmp is NOT writable — never 'cd /tmp'.`,
         `- Preinstalled dev tools — present: [${installed.present.join(', ') || 'none'}] · missing: [${installed.missing.join(', ') || 'none'}]. Tools check and auto-install known requirements on demand${platform.type === 'termux' ? ' (Termux pkg)' : ''}; if a tool reports a missing binary, install it (${platform.type === 'termux' ? 'Termux: pkg install -y <package>' : 'your package manager'}) and retry.`,
         ...(process.env.COD3X_SANDBOX_ROOT
-            ? [`- Sandbox workspace: ${process.env.COD3X_SANDBOX_ROOT} — operate here by default; writes outside it are refused by the tool registry. Reading explicitly named paths outside it is allowed.`]
+            ? [`- Sandbox workspace: ${process.env.COD3X_SANDBOX_ROOT} — operate here by default; writes outside it are refused by the tool registry. Reads are allowed only inside workspace/home/temp/Cod3x-install/allowedPaths — other outside paths are refused by the tools themselves.`]
             : [`- Sandbox workspace: NOT configured in this session (no --sandbox flag / COD3X_SANDBOX). Do work in the working directory above; there is no separate sandbox to check.`]),
         '- Prefer relative paths, or absolute paths under the directories above.',
     ].join('\n');

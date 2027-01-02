@@ -1,5 +1,6 @@
 import path from 'path';
 import { tmpdir } from 'os';
+import { fileURLToPath } from 'url';
 /**
  * True containment test: `target` is `root` itself or lives beneath it,
  * judged by path.relative — unlike a startsWith prefix check, which also
@@ -15,16 +16,22 @@ export function isWithin(target, root) {
     return rel !== '' && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
 }
 /**
- * Roots a filesystem tool may touch: workspace, home, temp, and any
- * explicitly allowed paths. Explicitly NAMED paths outside these are
- * refused — the tools must not silently escape the workspace via ../
- * or absolute paths.
+ * Cod3x's own install tree. On Termux the running checkout lives under
+ * $PREFIX/lib/cod3x, outside home; the model legitimately needs to audit
+ * it when asked to review Cod3x itself. Resolve from this module's
+ * location (<install>/dist/tools/filesystem/ or
+ * <install>/src/tools/filesystem/) — process.cwd() is the user's project.
  */
+export function cod3xInstallRoot() {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    return path.resolve(here, '..', '..', '..');
+}
 export function allowedRoots(context) {
     const roots = [
         context.cwd,
         context.platform?.homeDir,
         process.env.TMPDIR || tmpdir(),
+        cod3xInstallRoot(),
         ...(context.config?.permissions?.allowedPaths || []),
     ].filter(Boolean);
     return [...new Set(roots.map((r) => path.resolve(r)))];
@@ -32,7 +39,7 @@ export function allowedRoots(context) {
 export function isAllowedPath(context, absolutePath) {
     return allowedRoots(context).some((root) => isWithin(absolutePath, root));
 }
-export const outsideAllowedMessage = (p) => `Security: Path ${p} is outside allowed directories (workspace, home, temp, or an explicitly allowed path)`;
+export const outsideAllowedMessage = (p) => `Security: Path ${p} is outside allowed directories (workspace, home, temp, Cod3x install, or an explicitly allowed path)`;
 /**
  * Resolve a caller-supplied path against the workspace and reject it
  * when the result escapes the allowed roots. This is the single entry

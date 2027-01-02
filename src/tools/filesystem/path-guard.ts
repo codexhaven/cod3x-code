@@ -1,5 +1,6 @@
 import path from 'path';
 import { tmpdir } from 'os';
+import { fileURLToPath } from 'url';
 import type { ToolContext } from '@codex-types/index';
 
 /**
@@ -17,16 +18,23 @@ export function isWithin(target: string, root: string): boolean {
 }
 
 /**
- * Roots a filesystem tool may touch: workspace, home, temp, and any
- * explicitly allowed paths. Explicitly NAMED paths outside these are
- * refused — the tools must not silently escape the workspace via ../
- * or absolute paths.
+ * Cod3x's own install tree. On Termux the running checkout lives under
+ * $PREFIX/lib/cod3x, outside home; the model legitimately needs to audit
+ * it when asked to review Cod3x itself. Resolve from this module's
+ * location (<install>/dist/tools/filesystem/ or
+ * <install>/src/tools/filesystem/) — process.cwd() is the user's project.
  */
+export function cod3xInstallRoot(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return path.resolve(here, '..', '..', '..');
+}
+
 export function allowedRoots(context: ToolContext): string[] {
   const roots = [
     context.cwd,
     context.platform?.homeDir,
     process.env.TMPDIR || tmpdir(),
+    cod3xInstallRoot(),
     ...((context.config?.permissions?.allowedPaths as string[] | undefined) || []),
   ].filter(Boolean) as string[];
   return [...new Set(roots.map((r) => path.resolve(r)))];
@@ -37,7 +45,7 @@ export function isAllowedPath(context: ToolContext, absolutePath: string): boole
 }
 
 export const outsideAllowedMessage = (p: string) =>
-  `Security: Path ${p} is outside allowed directories (workspace, home, temp, or an explicitly allowed path)`;
+  `Security: Path ${p} is outside allowed directories (workspace, home, temp, Cod3x install, or an explicitly allowed path)`;
 
 /**
  * Resolve a caller-supplied path against the workspace and reject it
